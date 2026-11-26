@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Circular Calendar Clock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #292929;
+    --panel: #202020;
+    --ink: #555;
+    --white: #fff;
+    --minute: #ccc;
+    --second: #aaa;
+    --date-accent: #ff2d55;
+    --month-accent: #007aff;
+    --weekday-accent: #4cd964;
+    --fade: .5s;
+    --scale: 1;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    overflow: hidden;
+    background: var(--bg);
+    font-family: 'Roboto Mono', monospace;
+  }
+
+  h1, h2 {
+    margin: 0;
+    color: var(--ink);
+    font-weight: 700;
+    user-select: none;
+  }
+  h1 { font-size: 25px; }
+  h2 { font-size: 15px; }
+
+  /* Fixed-size stage that is scaled down as a whole on small screens,
+     so the per-letter geometry never breaks. */
+  .stage {
+    position: relative;
+    width: 450px;
+    height: 450px;
+    flex: none;
+    transform: scale(var(--scale));
+  }
+
+  /* ---------- Centre clock ---------- */
+  .clock-center {
+    position: absolute;
+    top: calc(50% - 75px);
+    left: calc(50% - 75px);
+    width: 150px;
+    height: 150px;
+    border-radius: 50%;
+    background: var(--panel);
+    box-shadow: 0 2px 2px #000;
+    cursor: pointer;
+    overflow: hidden;
+    z-index: 10;
+    transition: transform .2s;
+  }
+  .clock-center:hover { transform: scale(1.03); }
+  .clock-center:focus-visible { outline: 2px solid var(--weekday-accent); outline-offset: 4px; }
+
+  .initial-text span {
+    position: absolute;
+    top: 0;
+    left: calc(50% - 12.5px);
+    width: 25px;
+    height: 150px;
+    text-align: center;
+    transform-origin: center center;
+  }
+
+  .avatar-head {
+    position: absolute;
+    top: calc(50% + 17px);
+    left: 50%;
+    width: 50px;
+    height: 50px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: var(--white);
+  }
+  .avatar-body {
+    position: absolute;
+    top: calc(50% + 47px);
+    left: calc(50% - 50px);
+    width: 100px;
+    height: 100px;
+    border-radius: 50%;
+    background: var(--white);
+  }
+
+  .pointer-wrapper {
+    position: absolute;
+    top: 0;
+    left: calc(50% - 12.5px);
+    width: 25px;
+    height: 150px;
+    transform-origin: center center;
+  }
+  #sec-wrapper { transition: transform .25s cubic-bezier(.4, 2.2, .6, 1); }
+  #min-wrapper,
+  #hr-wrapper  { transition: transform .5s ease; }
+
+  .pointer-hour,
+  .pointer-minute,
+  .pointer-second { position: absolute; left: 50%; transform: translateX(-50%); }
+
+  .pointer-hour   { top: 30px; width: 10px; height: 50px; border-radius: 5px; background: var(--white); }
+  .pointer-minute { top: 10px; width: 10px; height: 70px; border-radius: 5px; background: var(--minute); }
+  .pointer-second { top:  6px; width:  2px; height: 70px; border-radius: 1px; background: var(--second); }
+
+  .hub {
+    position: absolute;
+    top: calc(50% - 4px);
+    left: calc(50% - 4px);
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--date-accent);
+  }
+
+  /* ---------- Rings ---------- */
+  .ring {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+  }
+  .ring-weekday { width: 250px; height: 250px; }
+  .ring-month   { width: 350px; height: 350px; }
+  .ring-date    { width: 450px; height: 450px; }
+
+  .outer-ring {
+    width: 100%;
+    height: 100%;
+    border: 10px solid transparent;
+    border-radius: 50%;
+    opacity: .1;
+  }
+  .outer-ring::before {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    border: 35px solid var(--white);
+    border-radius: 50%;
+  }
+
+  .inner-ring {
+    position: relative;
+    top: -100%;
+    width: 100%;
+    height: 100%;
+    border: 45px solid var(--panel);
+    border-bottom-color: transparent;
+    border-radius: 50%;
+    box-shadow: 0 -2px 2px #000;
+    transition: transform 1s cubic-bezier(.22, 1, .36, 1);
+  }
+
+  .ring-label span,
+  .ring-content span {
+    position: absolute;
+    text-align: center;
+    transform-origin: center center;
+  }
+  .ring-label span   { left: calc(50% - 12.5px); width: 25px; }
+  .ring-content span { left: calc(50% - 6px);    width: 12px; transition: color .4s; }
+
+  .ring-weekday .ring-label span   { top: calc(-25% - 5px);  height: 250px; }
+  .ring-weekday .ring-content span { top: calc(-25% + 5px);  height: 232px; }
+  .ring-month   .ring-label span   { top: calc(-25% + 20px); height: 350px; }
+  .ring-month   .ring-content span { top: calc(-25% + 30px); height: 332px; }
+  .ring-date    .ring-label span   { top: calc(-25% + 45px); height: 450px; }
+  .ring-date    .ring-content span { top: calc(-25% + 55px); height: 432px; }
+
+  .ring-weekday { --accent: var(--weekday-accent); }
+  .ring-month   { --accent: var(--month-accent); }
+  .ring-date    { --accent: var(--date-accent); }
+  .ring-content .is-active { color: var(--accent); }
+
+  /* ---------- Intro states (toggled by JS) ---------- */
+  .fadeable { transition: opacity var(--fade) ease; }
+  .ring-content,
+  .clock-hands { opacity: 0; }
+  .ring.is-open .ring-label   { opacity: 0; }
+  .ring.is-open .ring-content { opacity: 1; }
+  .clock-center.is-open .clock-face  { opacity: 0; }
+  .clock-center.is-open .clock-hands { opacity: 1; }
+
+  .clock-face,
+  .clock-hands { position: absolute; inset: 0; }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root { --fade: 0s; }
+    .inner-ring, .pointer-wrapper, .clock-center { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<main class="stage" id="stage" aria-label="Circular calendar clock">
+
+  <div class="ring ring-date" data-ring="date">
+    <div class="outer-ring"></div>
+    <div class="inner-ring">
+      <h1 class="ring-label fadeable">DAY</h1>
+      <h2 class="ring-content fadeable"></h2>
+    </div>
+  </div>
+
+  <div class="ring ring-month" data-ring="month">
+    <div class="outer-ring"></div>
+    <div class="inner-ring">
+      <h1 class="ring-label fadeable">MONTH</h1>
+      <h2 class="ring-content fadeable"></h2>
+    </div>
+  </div>
+
+  <div class="ring ring-weekday" data-ring="weekday">
+    <div class="outer-ring"></div>
+    <div class="inner-ring">
+      <h1 class="ring-label fadeable">DAY NAME</h1>
+      <h2 class="ring-content fadeable"></h2>
+    </div>
+  </div>
+
+  <div class="clock-center" id="clock" role="button" tabindex="0" aria-label="Replay intro animation">
+    <div class="clock-face fadeable">
+      <h1 class="initial-text">HELLO</h1>
+      <div class="avatar-head"></div>
+      <div class="avatar-body"></div>
+    </div>
+    <div class="clock-hands fadeable" aria-hidden="true">
+      <div class="pointer-wrapper" id="hr-wrapper"><div class="pointer-hour"></div></div>
+      <div class="pointer-wrapper" id="min-wrapper"><div class="pointer-minute"></div></div>
+      <div class="pointer-wrapper" id="sec-wrapper"><div class="pointer-second"></div></div>
+      <div class="hub"></div>
+    </div>
+  </div>
+
+  <p id="sr-date" class="sr-only" aria-live="polite"></p>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  const ARC = 270;          // degrees of each ring used for text
+  const STEP_MS = 500;      // delay between intro steps
+  const pad = n => String(n).padStart(2, '0');
+
+  const RINGS = {
+    date:    { tokens: Array.from({ length: 31 }, (_, i) => pad(i + 1)) },
+    month:   { tokens: ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'] },
+    weekday: { tokens: ['MON','TUE','WED','THU','FRI','SAT','SUN'] }
+  };
+
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const wait = ms => new Promise(r => setTimeout(r, reduceMotion ? 0 : ms));
+  const stage = document.getElementById('stage');
+  const clock = document.getElementById('clock');
+
+  /* Split text into spans, each rotated around the circle.
+     Using (chars + 1) slots keeps the text centred on the arc. */
+  function letter(el, text, arc) {
+    const chars = [...text];
+    const step = arc / (chars.length + 1);
+    el.textContent = '';
+    return chars.map((ch, i) => {
+      const span = document.createElement('span');
+      span.textContent = ch;
+      span.style.transform = `rotate(${-arc / 2 + step * (i + 1)}deg)`;
+      el.appendChild(span);
+      return span;
+    });
+  }
+
+  /* Build every ring and remember which spans belong to each token. */
+  Object.entries(RINGS).forEach(([key, ring]) => {
+    const root = document.querySelector(`[data-ring="${key}"]`);
+    ring.root = root;
+    ring.inner = root.querySelector('.inner-ring');
+    const label = root.querySelector('.ring-label');
+    letter(label, label.textContent, 90);
+    label.setAttribute('aria-label', label.textContent);
+
+    const spans = letter(root.querySelector('.ring-content'), ring.tokens.join(' '), ARC);
+    const len = ring.tokens[0].length;
+    ring.groups = ring.tokens.map((_, i) => spans.slice(i * (len + 1), i * (len + 1) + len));
+  });
+  letter(document.querySelector('.initial-text'), 'HELLO', 120);
+
+  /* Rotate a ring so the chosen token (1-based) sits at the top. */
+  function selectToken(ring, value) {
+    const seg = ARC / ring.tokens.length;
+    const angle = 135 - seg / 2 - seg * (value - 1);
+    ring.inner.style.transform = `rotate(${angle}deg)`;
+    ring.groups.forEach((g, i) => g.forEach(s => s.classList.toggle('is-active', i === value - 1)));
+  }
+
+  function dateParts(d = new Date()) {
+    return {
+      date: d.getDate(),
+      month: d.getMonth() + 1,
+      weekday: d.getDay() || 7,  // Monday = 1 … Sunday = 7
+      key: d.toDateString()
+    };
+  }
+
+  function announce(d = new Date()) {
+    document.getElementById('sr-date').textContent =
+      d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  /* ---------- Hands ---------- */
+  const hands = {
+    sec: document.getElementById('sec-wrapper'),
+    min: document.getElementById('min-wrapper'),
+    hr:  document.getElementById('hr-wrapper')
+  };
+  // Cumulative angles so hands never spin backwards when wrapping 59 → 0.
+  const angles = { sec: 0, min: 0, hr: 0 };
+  let currentDay = null;
+  let tickTimer;
+
+  function advance(name, target) {
+    const prev = angles[name];
+    let next = prev - (((prev % 360) + 360) % 360) + target;
+    if (next < prev) next += 360;
+    angles[name] = next;
+    hands[name].style.transform = `rotate(${next}deg)`;
+  }
+
+  function tick() {
+    const now = new Date();
+    const s = now.getSeconds(), m = now.getMinutes(), h = now.getHours() % 12;
+    advance('sec', s * 6);
+    advance('min', m * 6 + s * 0.1);
+    advance('hr',  h * 30 + m * 0.5);
+
+    // Roll the rings over at midnight.
+    const parts = dateParts(now);
+    if (currentDay && parts.key !== currentDay && stage.dataset.ready) {
+      Object.keys(RINGS).forEach(k => selectToken(RINGS[k], parts[k]));
+      announce(now);
+    }
+    currentDay = parts.key;
+
+    // Align the next tick to the start of the next second (no drift).
+    tickTimer = setTimeout(tick, 1000 - now.getMilliseconds());
+  }
+
+  /* ---------- Intro sequence ---------- */
+  let runId = 0;
+
+  async function intro() {
+    const id = ++runId;
+    delete stage.dataset.ready;
+    clock.classList.remove('is-open');
+    Object.values(RINGS).forEach(r => {
+      r.root.classList.remove('is-open');
+      r.inner.style.transform = 'rotate(0deg)';
+      r.groups.flat().forEach(s => s.classList.remove('is-active'));
+    });
+
+    const parts = dateParts();
+    for (const key of ['date', 'month', 'weekday']) {
+      await wait(STEP_MS);
+      if (id !== runId) return;
+      RINGS[key].root.classList.add('is-open');
+      await wait(STEP_MS); // let the fade finish before spinning
+      if (id !== runId) return;
+      selectToken(RINGS[key], parts[key]);
+    }
+    clock.classList.add('is-open');
+    stage.dataset.ready = '1';
+    announce();
+  }
+
+  clock.addEventListener('click', intro);
+  clock.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); intro(); }
+  });
+
+  /* ---------- Responsive scale ---------- */
+  function fit() {
+    const size = Math.min(window.innerWidth, window.innerHeight) - 32;
+    document.documentElement.style.setProperty('--scale', Math.min(1, size / 450));
+  }
+  window.addEventListener('resize', fit);
+
+  // Pause ticking in background tabs, resync on return.
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(tickTimer);
+    if (!document.hidden) tick();
+  });
+
+  fit();
+  tick();
+  intro();
+})();
+</script>
+</body>
+</html>
