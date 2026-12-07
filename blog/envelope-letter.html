@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Envelope Letter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Inter:wght@500&display=swap" rel="stylesheet" />
+  <style>
+    /* ---------- Design tokens ---------- */
+    :root {
+      --page:        #f3ece3;
+      --hint:        #9a8576;
+      --focus:       #b8563e;
+
+      /* envelope */
+      --env:         #d26b50;
+      --env-light:   #de8467;
+      --env-dark:    #bb5a40;
+      --env-inner:   #8e3e2b;
+      --flap-inner:  #c9644a;
+      --seal:        #7c1f2c;
+      --seal-light:  #a33242;
+
+      /* letter */
+      --paper:       #fffaf1;
+      --paper-line:  rgb(184 86 62 / 0.22);
+      --ink:         #3a2a23;
+
+      --ground:      rgb(92 58 40 / 0.28);
+
+      /* sizing */
+      --env-w:       min(340px, 80vw);
+      --env-ratio:   1.62;
+      --zoom:        1.5;     /* how far the letter comes forward */
+
+      /* motion */
+      --ease-swing:  cubic-bezier(0.68, -0.55, 0.32, 1.55);   /* back in-out */
+      --ease-settle: cubic-bezier(0.34, 1.32, 0.64, 1);       /* soft back out */
+      --ease-flap:   cubic-bezier(0.65, 0, 0.35, 1);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page:   #1c1715;
+        --hint:   #8c7a6e;
+        --focus:  #f0a58c;
+        --ground: rgb(0 0 0 / 0.55);
+      }
+    }
+
+    @media (max-width: 480px) {
+      :root { --zoom: 1.18; }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html { -webkit-font-smoothing: antialiased; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px 16px;
+      font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--page);
+      overflow: hidden;
+    }
+
+    .scene {
+      display: grid;
+      justify-items: center;
+      gap: 44px;
+      padding-top: 160px;           /* headroom for the rising letter */
+    }
+
+    /* ---------- Envelope ---------- */
+    .envelope {
+      position: relative;
+      width: var(--env-w);
+      aspect-ratio: var(--env-ratio);
+      perspective: 900px;
+      transition: translate 0.35s var(--ease-settle);
+    }
+
+    .envelope[data-state="closed"]:hover { translate: 0 -4px; }
+
+    /* Inside of the envelope (seen once the flap lifts) */
+    .env-back {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      border-radius: 6px;
+      background: linear-gradient(to bottom, var(--env-inner), var(--env-dark) 70%);
+    }
+
+    /* Front pocket: three folded panels clipped from full-size layers */
+    .env-pocket {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      border-radius: 6px;
+      overflow: hidden;
+      box-shadow: 0 1px 0 rgb(255 255 255 / 0.08) inset;
+    }
+
+    .env-pocket > span {
+      position: absolute;
+      inset: 0;
+    }
+
+    .panel-left {
+      clip-path: polygon(0 0, 52% 56%, 0 100%);
+      background: linear-gradient(100deg, var(--env-dark), var(--env) 80%);
+    }
+
+    .panel-right {
+      clip-path: polygon(100% 0, 48% 56%, 100% 100%);
+      background: linear-gradient(260deg, var(--env-dark), var(--env) 80%);
+    }
+
+    .panel-bottom {
+      clip-path: polygon(0 100%, 50% 46%, 100% 100%);
+      background: linear-gradient(to top, var(--env), var(--env-light));
+      filter: drop-shadow(0 -1px 1px rgb(0 0 0 / 0.12));
+    }
+
+    /* Top flap — a two-sided card that hinges on the top edge */
+    .env-flap {
+      position: absolute;
+      inset: 0 0 auto;
+      z-index: 5;
+      height: 60%;
+      transform-origin: top center;
+      transform-style: preserve-3d;
+    }
+
+    .flap-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+    }
+
+    .flap-front {
+      clip-path: polygon(0 0, 100% 0, 50% 100%);
+      background: linear-gradient(to bottom, var(--env-light), var(--env) 85%);
+    }
+
+    .flap-back {
+      transform: rotateX(180deg);
+      clip-path: polygon(0 100%, 100% 100%, 50% 0);   /* pre-flipped */
+      background: linear-gradient(to top, var(--flap-inner), var(--env-dark));
+    }
+
+    .seal {
+      position: absolute;
+      left: 50%;
+      top: 100%;
+      width: 15%;
+      aspect-ratio: 1;
+      translate: -50% -62%;
+      transform: translateZ(1px);    /* sits on the flap, outside its clip */
+      border-radius: 47% 53% 50% 50% / 52% 46% 54% 48%;
+      background: radial-gradient(circle at 35% 30%, var(--seal-light), var(--seal) 65%);
+      box-shadow:
+        0 2px 4px rgb(0 0 0 / 0.25),
+        inset 0 0 0 3px rgb(0 0 0 / 0.12);
+      backface-visibility: hidden;
+    }
+
+    .seal::after {
+      content: "";
+      position: absolute;
+      inset: 28%;
+      border-radius: 50%;
+      border: 1.5px solid rgb(255 255 255 / 0.28);
+    }
+
+    /* ---------- Letter ---------- */
+    /* .letter handles the vertical slide, .paper the zoom toward the viewer */
+    .letter {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      height: calc(100% - 20px);
+      z-index: 3;
+      container-type: inline-size;   /* paper text scales with the letter */
+    }
+
+    .paper {
+      position: relative;
+      height: 100%;
+      display: grid;
+      align-content: center;
+      gap: 2cqi;
+      padding: 6cqi 9cqi;
+      border-radius: 3px;
+      color: var(--ink);
+      font-family: "Caveat", cursive;
+      background: var(--paper);
+      box-shadow:
+        inset 0 0 0 5px var(--paper),
+        inset 0 0 0 6px var(--paper-line),
+        0 2px 10px -3px rgb(60 30 20 / 0.35);
+    }
+
+    .paper > p { margin: 0; line-height: 1.15; }
+
+    .greeting { font-size: 10cqi; font-weight: 700; }
+    .note     { font-size: 7.5cqi; font-weight: 500; }
+    .sign     { font-size: 7.5cqi; font-weight: 700; justify-self: end; }
+
+    .close {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      display: grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      color: var(--ink);
+      background: transparent;
+      cursor: pointer;
+      transition: background-color 0.2s ease, rotate 0.25s var(--ease-settle);
+    }
+
+    .close:hover { background: rgb(58 42 35 / 0.08); rotate: 90deg; }
+
+    .close svg { width: 12px; height: 12px; }
+
+    /* Invisible hit area over the whole envelope */
+    .env-open {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .env-open:disabled { pointer-events: none; }
+
+    .env-open:focus-visible,
+    .close:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 4px;
+    }
+
+    /* ---------- Ground shadow & hint ---------- */
+    .ground {
+      width: calc(var(--env-w) * 0.9);
+      height: 18px;
+      margin-top: -30px;
+      border-radius: 50%;
+      background: radial-gradient(closest-side, var(--ground), transparent);
+      transform-origin: center;
+    }
+
+    .hint {
+      margin: 0;
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--hint);
+    }
+
+    /* =====================================================
+       Choreography
+       closed  → idle; short transitions so hover feels instant
+       open    → flap lifts, letter rises, then comes forward
+       closing → same steps, reversed
+       ===================================================== */
+
+    /* --- open --- */
+    [data-state="open"] .env-flap {
+      transform: rotateX(180deg);
+      z-index: 2;
+      transition: transform 0.5s var(--ease-flap), z-index 0s 0.25s;
+    }
+
+    [data-state="open"] .letter {
+      translate: 0 calc(-100% - 18px);
+      z-index: 6;
+      transition: translate 0.85s var(--ease-swing) 0.45s, z-index 0s 1.25s;
+    }
+
+    [data-state="open"] .paper {
+      translate: 0 calc(100% + 18px - 16%);
+      scale: var(--zoom);
+      transition: translate 0.7s var(--ease-settle) 1.3s, scale 0.7s var(--ease-settle) 1.3s;
+    }
+
+    [data-state="open"] ~ .ground {
+      scale: 1.45 1.6;
+      opacity: 0.6;
+      transition: scale 0.7s var(--ease-settle) 1.3s, opacity 0.7s ease 1.3s;
+    }
+
+    [data-state="open"] ~ .hint {
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    /* --- closing --- */
+    [data-state="closing"] .paper {
+      transition: translate 0.55s var(--ease-flap), scale 0.55s var(--ease-flap);
+    }
+
+    [data-state="closing"] .letter {
+      transition: translate 0.8s var(--ease-swing) 0.6s, z-index 0s 0.6s;
+    }
+
+    [data-state="closing"] .env-flap {
+      transition: transform 0.5s var(--ease-flap) 1.4s, z-index 0s 1.65s;
+    }
+
+    [data-state="closing"] ~ .ground {
+      transition: scale 0.55s var(--ease-flap), opacity 0.55s ease;
+    }
+
+    [data-state="closing"] ~ .hint {
+      transition: opacity 0.4s ease 1.9s;
+    }
+
+    /* --- closed: subtle peek on hover --- */
+    [data-state="closed"] .env-flap {
+      transition: transform 0.35s var(--ease-settle);
+    }
+
+    [data-state="closed"]:hover .env-flap { transform: rotateX(16deg); }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        transition-delay: 0s !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="scene">
+    <div class="envelope" data-state="closed">
+      <div class="env-back"></div>
+
+      <article class="letter" id="letter" aria-label="Letter" inert>
+        <div class="paper">
+          <button class="close" type="button" aria-label="Put the letter back">
+            <svg viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+          <p class="greeting">Dear you,</p>
+          <p class="note">In a world full of people, my heart still picks you. Every time.</p>
+          <p class="sign">— always yours</p>
+        </div>
+      </article>
+
+      <div class="env-pocket" aria-hidden="true">
+        <span class="panel-left"></span>
+        <span class="panel-right"></span>
+        <span class="panel-bottom"></span>
+      </div>
+
+      <div class="env-flap" aria-hidden="true">
+        <span class="flap-face flap-front"></span>
+        <span class="flap-face flap-back"></span>
+        <span class="seal"></span>
+      </div>
+
+      <button class="env-open" type="button" aria-label="Open envelope" aria-expanded="false" aria-controls="letter"></button>
+    </div>
+
+    <div class="ground" aria-hidden="true"></div>
+    <p class="hint">Tap the envelope</p>
+  </main>
+
+  <script>
+    (() => {
+      const envelope = document.querySelector(".envelope");
+      const flap     = envelope.querySelector(".env-flap");
+      const letter   = envelope.querySelector(".letter");
+      const openBtn  = envelope.querySelector(".env-open");
+      const closeBtn = envelope.querySelector(".close");
+
+      const setState = (state) => {
+        const isOpen = state === "open";
+        envelope.dataset.state = state;
+        openBtn.disabled = state !== "closed";
+        openBtn.setAttribute("aria-expanded", String(isOpen));
+        letter.inert = !isOpen;
+      };
+
+      const open = () => {
+        if (envelope.dataset.state !== "closed") return;
+        setState("open");
+        closeBtn.focus({ preventScroll: true });
+      };
+
+      const close = () => {
+        if (envelope.dataset.state !== "open") return;
+        setState("closing");
+      };
+
+      // The flap folding shut is the last step of the closing sequence.
+      flap.addEventListener("transitionend", (event) => {
+        if (event.propertyName !== "transform" || envelope.dataset.state !== "closing") return;
+        setState("closed");
+        openBtn.focus({ preventScroll: true });
+      });
+
+      openBtn.addEventListener("click", open);
+      closeBtn.addEventListener("click", close);
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") close();
+      });
+    })();
+  </script>
+</body>
+</html>
