@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scroll Zoom</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Inter:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    /* ---------- Design tokens ---------- */
+    :root {
+      --page:     #0e0d0c;
+      --ink:      #f4efe8;
+      --muted:    #9b948b;
+      --accent:   #e9b872;
+      --tile:     #1d1b19;
+
+      --radius:   14px;
+      --track:    400vh;   /* how long the zoom lasts while scrolling */
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html { -webkit-font-smoothing: antialiased; }
+
+    body {
+      margin: 0;
+      font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--page);
+      color: var(--ink);
+    }
+
+    /* ---------- Type ---------- */
+    .eyebrow {
+      font-size: 12px;
+      letter-spacing: 0.32em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    h2 {
+      margin: 0;
+      font-family: "Fraunces", Georgia, serif;
+      font-weight: 400;
+      line-height: 0.95;
+      letter-spacing: -0.02em;
+    }
+
+    h2 em { color: var(--accent); }
+
+    /* ---------- Zoom stage ---------- */
+    .zoom {
+      position: relative;
+      height: var(--track);
+    }
+
+    .stage {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Every layer fills the stage and scales from its centre,
+       so tiles placed away from the centre fly outward as they grow. */
+    .layer {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      will-change: transform;
+      transform: scale(var(--s, 1));
+    }
+
+    .tile {
+      position: relative;
+      margin: 0;
+      overflow: hidden;
+      border-radius: var(--radius);
+      background: var(--tile);
+      box-shadow: 0 30px 60px -20px rgb(0 0 0 / 0.6);
+    }
+
+    .tile img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      /* slight over-zoom that relaxes as the tile grows: inner parallax */
+      transform: scale(calc(1.15 - var(--p, 0) * 0.15));
+    }
+
+    /* Placement: offsets from the stage centre */
+    .t-hero { width: 26vw; height: 26vh; border-radius: calc(var(--radius) * (1 - var(--p, 0))); }
+    .t-1    { width: 34vw; height: 30vh; translate:   4vw -31vh; }
+    .t-2    { width: 20vw; height: 44vh; translate: -25vw  -8vh; }
+    .t-3    { width: 24vw; height: 25vh; translate:  27vw   1vh; }
+    .t-4    { width: 20vw; height: 25vh; translate:   4vw  28vh; }
+    .t-5    { width: 28vw; height: 24vh; translate: -21vw  29vh; }
+    .t-6    { width: 15vw; height: 16vh; translate:  25vw  24vh; }
+
+    /* Darkens the hero as it fills the screen, so the caption reads */
+    .t-hero::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(130% 90% at 50% 100%, rgb(0 0 0 / 0.8), transparent 65%),
+        linear-gradient(rgb(0 0 0 / 0.15), transparent 30%);
+      opacity: var(--shade, 0);
+    }
+
+    .caption {
+      position: absolute;
+      inset: auto 0 9vh;
+      text-align: center;
+      padding: 0 24px;
+      pointer-events: none;
+      opacity: var(--cap, 0);
+      transform: translateY(calc((1 - var(--cap, 0)) * 30px));
+    }
+
+    .caption h2 { font-size: clamp(40px, 7vw, 96px); text-shadow: 0 4px 30px rgb(0 0 0 / 0.35); }
+
+    .caption p {
+      margin: 16px auto 0;
+      max-width: 38ch;
+      color: rgb(244 239 232 / 0.78);
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    .progress {
+      position: absolute;
+      left: 50%;
+      top: 28px;
+      width: 120px;
+      height: 2px;
+      translate: -50% 0;
+      border-radius: 2px;
+      background: rgb(244 239 232 / 0.15);
+      overflow: hidden;
+    }
+
+    .progress::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: var(--accent);
+      transform-origin: left;
+      transform: scaleX(var(--p, 0));
+    }
+
+    /* ---------- Outro ---------- */
+    .outro {
+      min-height: 80vh;
+      display: grid;
+      place-content: center;
+      text-align: center;
+      gap: 16px;
+      padding: 80px 24px;
+    }
+
+    .outro h2 { font-size: clamp(36px, 6vw, 72px); }
+    .outro p  { margin: 0; color: var(--muted); }
+
+    @media (max-width: 640px) {
+      .t-hero { width: 46vw; height: 30vh; }
+      .t-1    { width: 44vw; height: 22vh; translate:   8vw -30vh; }
+      .t-2    { width: 30vw; height: 34vh; translate: -36vw  -6vh; }
+      .t-3    { width: 30vw; height: 22vh; translate:  38vw   2vh; }
+      .t-4    { width: 30vw; height: 20vh; translate:   6vw  29vh; }
+      .t-5    { width: 36vw; height: 18vh; translate: -30vw  29vh; }
+      .t-6    { width: 22vw; height: 14vh; translate:  36vw  26vh; }
+    }
+  </style>
+</head>
+<body>
+
+  <section class="zoom" aria-label="Zooming photo gallery">
+    <div class="stage">
+      <div class="layer" data-scale="4.2">
+        <figure class="tile t-hero">
+          <img src="https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1800&q=80" alt="Mountain peaks above a sea of clouds" />
+        </figure>
+      </div>
+      <div class="layer" data-scale="5">
+        <figure class="tile t-1">
+          <img src="https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=900&q=75" alt="Snowy mountain ridge" />
+        </figure>
+      </div>
+      <div class="layer" data-scale="6">
+        <figure class="tile t-2">
+          <img src="https://images.unsplash.com/photo-1501854140801-50d01698950b?w=700&q=75" alt="Green hills from above" />
+        </figure>
+      </div>
+      <div class="layer" data-scale="5">
+        <figure class="tile t-3">
+          <img src="https://images.unsplash.com/photo-1470770903676-69b98201ea1c?w=700&q=75" alt="Lake in a forested valley" />
+        </figure>
+      </div>
+      <div class="layer" data-scale="6">
+        <figure class="tile t-4">
+          <img src="https://images.unsplash.com/photo-1682686580391-615b1f28e5ee?w=700&q=75" alt="Landscape at dusk" />
+        </figure>
+      </div>
+      <div class="layer" data-scale="8">
+        <figure class="tile t-5">
+          <img src="https://images.unsplash.com/photo-1682687220742-aba13b6e50ba?w=700&q=75" alt="Rock formations under open sky" />
+        </figure>
+      </div>
+      <div class="layer" data-scale="9">
+        <figure class="tile t-6">
+          <img src="https://images.unsplash.com/photo-1509316785289-025f5b846b35?w=600&q=75" alt="Desert dunes" />
+        </figure>
+      </div>
+
+      <div class="caption">
+        <span class="eyebrow">Above the clouds</span>
+        <h2>Where the <em>quiet</em> lives</h2>
+        <p>Keep scrolling and the world opens up around you, one frame at a time.</p>
+      </div>
+
+      <div class="progress" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <footer class="outro">
+    <h2>That's the <em>zoom</em>.</h2>
+    <p>Scroll back up to play it in reverse.</p>
+  </footer>
+
+  <script>
+    (() => {
+      const section = document.querySelector(".zoom");
+      const stage   = section.querySelector(".stage");
+      const layers  = [...section.querySelectorAll(".layer")];
+      const reduce  = matchMedia("(prefers-reduced-motion: reduce)");
+
+      const clamp = (v, min = 0, max = 1) => Math.min(max, Math.max(min, v));
+      const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+      // Map p from the [a, b] window onto 0..1
+      const range = (p, a, b) => clamp((p - a) / (b - a));
+
+      let target = 0;   // where the scroll says we should be
+      let current = 0;  // where we are (smoothed)
+      let ticking = false;
+
+      const measure = () => {
+        const rect = section.getBoundingClientRect();
+        const travel = section.offsetHeight - innerHeight;
+        target = clamp(-rect.top / travel);
+      };
+
+      const render = () => {
+        // Zoom finishes at 75% of the track; the rest holds on the hero for the caption.
+        const zoom = easeInOut(range(current, 0, 0.75));
+
+        layers.forEach((layer) => {
+          const max = parseFloat(layer.dataset.scale);
+          layer.style.setProperty("--s", (1 + (max - 1) * zoom).toFixed(4));
+        });
+
+        stage.style.setProperty("--p", zoom.toFixed(4));
+        stage.style.setProperty("--shade", range(current, 0.5, 0.8).toFixed(4));
+        stage.style.setProperty("--cap", easeInOut(range(current, 0.68, 0.9)).toFixed(4));
+      };
+
+      // Light lerp so the zoom glides instead of stepping with the wheel.
+      const tick = () => {
+        const ease = reduce.matches ? 1 : 0.12;
+        current += (target - current) * ease;
+        if (Math.abs(target - current) < 0.0005) current = target;
+        render();
+        if (current !== target) requestAnimationFrame(tick);
+        else ticking = false;
+      };
+
+      const onScroll = () => {
+        measure();
+        if (!ticking) {
+          ticking = true;
+          requestAnimationFrame(tick);
+        }
+      };
+
+      addEventListener("scroll", onScroll, { passive: true });
+      addEventListener("resize", onScroll);
+      onScroll();
+    })();
+  </script>
+</body>
+</html>
