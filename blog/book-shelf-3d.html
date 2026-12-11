@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Book Shelf</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=Schibsted+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    /* ---------- Design tokens ---------- */
+    :root {
+      --cloth: #17375e;                                          /* selected book, set from JS */
+      --room:  color-mix(in oklab, var(--cloth) 24%, #f7f6f3);   /* the wall picks up its colour */
+      --ink:   #191816;
+      --soft:  color-mix(in srgb, var(--ink) 74%, transparent);
+      --line:  color-mix(in srgb, var(--ink) 24%, transparent);
+      --paper: #f8f3e7;
+
+      --serif: "Literata", Georgia, serif;
+      --sans:  "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+      --ease:   cubic-bezier(0.22, 0.8, 0.2, 1);
+      --move:   0.9s;
+      --gutter: clamp(18px, 3.6vw, 56px);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body { height: 100%; }
+
+    body {
+      margin: 0;
+      overflow: hidden;
+      font: 16px/1.5 var(--sans);
+      color: var(--ink);
+      background: var(--room);
+      transition: background-color 0.8s;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+    :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* ---------- Interface (floats above the scene) ---------- */
+    .ui {
+      position: relative;
+      z-index: 1;
+      height: 100dvh;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto auto;
+      padding: 0 var(--gutter);
+      pointer-events: none;
+    }
+
+    .ui button { pointer-events: auto; }
+
+    .masthead {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      height: 72px;
+    }
+
+    .masthead h1 { margin: 0; font: 600 19px/1 var(--serif); letter-spacing: -0.01em; }
+    .masthead p  { margin: 0; font-size: 15px; color: var(--soft); }
+
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 32px;
+      padding-bottom: 24px;
+    }
+
+    /* A fixed height keeps the shelf still when the text changes */
+    .caption { min-width: 0; min-height: 172px; }
+
+    .caption h2 {
+      margin: 0;
+      font: 400 clamp(27px, 3.4vw, 48px)/1.08 var(--serif);
+      letter-spacing: -0.025em;
+      text-wrap: balance;
+    }
+
+    .caption p { margin: 10px 0 0; max-width: 74ch; color: var(--soft); }
+    .caption b { font-weight: 600; color: var(--ink); }
+
+    .controls { display: flex; gap: 8px; flex: none; }
+
+    .btn {
+      height: 48px;
+      min-width: 48px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+    }
+
+    .ui .btn:disabled { opacity: 0.35; cursor: default; }
+    .btn:hover:not(:disabled) { border-color: var(--ink); background: rgb(255 255 255 / 0.4); }
+    .btn:active:not(:disabled) { translate: 0 1px; }
+
+    .btn--main { min-width: 132px; font-weight: 600; background: var(--ink); color: #fff; border-color: var(--ink); }
+    .btn--main:hover:not(:disabled) { background: #3a3733; }
+
+    .btn svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+
+    /* Publication years double as pagination */
+    .years {
+      display: flex;
+      margin: 0;
+      padding: 0 0 14px;
+      list-style: none;
+      border-top: 1px solid var(--line);
+    }
+
+    .years li { flex: 1; min-width: 0; }
+
+    .years button {
+      position: relative;
+      width: 100%;
+      height: 44px;
+      padding-top: 8px;
+      text-align: left;
+      font-size: 14px;
+      color: var(--soft);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .years button::before {
+      content: "";
+      position: absolute;
+      inset: -1px 0 auto;
+      height: 3px;
+      background: var(--ink);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.5s var(--ease);
+    }
+
+    .years button:hover { color: var(--ink); }
+    .years [aria-current] { color: var(--ink); font-weight: 600; }
+    .years [aria-current]::before { transform: none; }
+
+    .caption, .years { transition: opacity 0.35s, visibility 0.35s; }
+    .is-reading :is(.caption, .years) { opacity: 0; visibility: hidden; }
+
+    /* ---------- Scene ---------- */
+    .scene {
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      perspective: 2200px;
+      perspective-origin: 50% var(--eye, 20%);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* The stage's origin sits on the shelf, so y = 0 is where books stand. */
+    .stage {
+      position: absolute;
+      left: 50%;
+      top: var(--floor, 60%);
+      outline: none;
+      transform-style: preserve-3d;
+    }
+
+    .plank, .scrim { position: absolute; width: 160vw; left: -80vw; }
+
+    .plank--top {
+      height: var(--depth);
+      top: calc(var(--depth) / -2);
+      transform: rotateX(90deg);
+      background: linear-gradient(to top, color-mix(in oklab, var(--room), #fff 55%), color-mix(in oklab, var(--room), #000 12%));
+    }
+
+    .plank--lip {
+      height: 16px;
+      top: 0;
+      transform: translateZ(calc(var(--depth) / 2));
+      background: color-mix(in oklab, var(--room), #000 14%);
+      box-shadow: 0 22px 34px -8px rgb(0 0 0 / 0.28);
+    }
+
+    /* A sheet of wall colour that hides the shelf behind an open book */
+    .scrim {
+      height: 300vh;
+      top: -150vh;
+      transform: translateZ(var(--scrim-z));
+      background: var(--room);
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.6s, visibility 0.6s;
+    }
+
+    .is-reading .scrim { opacity: 0.94; visibility: visible; }
+
+    /* ---------- Book ----------
+       A box of --t (thickness) x --h (height) x --w (cover width),
+       standing on the origin with its spine towards the viewer. */
+    .book {
+      position: absolute;
+      cursor: pointer;
+      transform-style: preserve-3d;
+      transform:
+        translate3d(var(--x, 0px), var(--y, 0px), var(--z, 0px))
+        rotateY(var(--turn, 0deg))
+        scale3d(var(--zoom, 1), var(--zoom, 1), var(--zoom, 1));
+      transition: transform var(--move) var(--ease);
+    }
+
+    .book__body {
+      transform-style: preserve-3d;
+      transition: transform 0.35s ease-out;
+    }
+
+    .book.is-active .book__body { transform: rotateY(var(--tilt, 0deg)); }
+
+    @media (hover: hover) {
+      .book:not(.is-active):hover .book__body { transform: translateZ(calc(var(--w) * 0.14)); }
+    }
+
+    .face { position: absolute; bottom: 0; height: var(--h); }
+
+    /* Cloth: solid colour with a faint weave */
+    .cloth {
+      color: var(--foil);
+      background:
+        repeating-linear-gradient(0deg,  rgb(255 255 255 / 0.035) 0 1px, transparent 1px 3px),
+        repeating-linear-gradient(90deg, rgb(0 0 0 / 0.045) 0 1px, transparent 1px 3px),
+        var(--book);
+    }
+
+    .cloth::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      border-radius: inherit;
+      transition: opacity var(--move);
+    }
+
+    /* Spine */
+    .spine {
+      width: var(--t);
+      left: calc(var(--t) / -2);
+      transform: translateZ(calc(var(--w) / 2));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: calc(var(--h) * 0.085) 0;
+      writing-mode: vertical-rl;
+      font: 600 var(--spine-type)/1 var(--serif);
+      white-space: nowrap;
+      border-radius: 2px;
+    }
+
+    .spine small { font: 500 calc(var(--h) * 0.028)/1 var(--sans); }
+
+    .spine::before {
+      content: "";
+      position: absolute;
+      inset: calc(var(--h) * 0.045) 0;
+      border: solid currentColor;
+      border-width: 2px 0;
+      opacity: 0.85;
+    }
+
+    .spine::after {
+      background: linear-gradient(90deg, rgb(0 0 0 / 0.38), rgb(255 255 255 / 0.12) 28%, transparent 55%, rgb(0 0 0 / 0.34));
+    }
+
+    /* Boards */
+    .board { width: var(--w); left: calc(var(--w) / -2); }
+    .board--back  { transform: rotateY(-90deg) translateZ(calc(var(--t) / 2)); }
+    .board--front { transform: rotateY(90deg)  translateZ(calc(var(--t) / 2)); transform-style: preserve-3d; }
+
+    .board--back::after { background: #000; opacity: 0.3; }
+
+    /* The front cover is hinged along the spine */
+    .leaf {
+      position: absolute;
+      inset: 0;
+      transform-style: preserve-3d;
+      transform-origin: left;
+      transition: transform 0.6s var(--ease);
+    }
+
+    .is-reading .book.is-active .leaf {
+      transform: rotateY(-177deg);
+      transition: transform 1.1s 0.4s var(--ease);
+    }
+
+    .leaf > * { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+
+    /* Type on the cover scales with the book: 1em = 1/20 of its width */
+    .cover, .inside, .page { font-size: calc(var(--w) / 20); }
+
+    .cover {
+      display: flex;
+      flex-direction: column;
+      padding: 1.6em 1.4em 1.5em 2em;
+      border-radius: 1px 4px 4px 1px;
+      font-family: var(--serif);
+    }
+
+    .cover strong { font-weight: 600; font-size: 2.1em; line-height: 1.04; letter-spacing: -0.02em; min-height: 2.08em; }
+    .cover strong.is-long { font-size: 1.62em; }
+    .cover svg    { flex: 1; min-height: 0; width: 100%; margin: 0.8em 0; overflow: visible; }
+    .cover span   { font: 500 1.05em/1.2 var(--sans); }
+
+    .cover::after {
+      background:
+        linear-gradient(90deg, rgb(0 0 0 / 0.2), transparent 3%, rgb(0 0 0 / 0.26) 4.6%, rgb(255 255 255 / 0.14) 6%, transparent 9%),
+        linear-gradient(115deg, rgb(255 255 255 / 0.13), transparent 45%, rgb(0 0 0 / 0.12));
+    }
+
+    /* Inside the cover: endpaper and bookplate */
+    .inside {
+      transform: rotateY(180deg);
+      display: grid;
+      place-items: center;
+      border-radius: 4px 1px 1px 4px;
+      background:
+        radial-gradient(circle at 50% 50%, var(--foil) 0 9%, transparent 10%) 0 0 / 1.5em 1.5em,
+        color-mix(in oklab, var(--book), #fff 12%);
+      box-shadow: inset 0 0 0 0.55em var(--book);
+    }
+
+    .plate {
+      width: 62%;
+      margin: 0;
+      padding: 1.3em;
+      background: var(--paper);
+      color: var(--ink);
+      text-align: center;
+      border: 1px solid rgb(0 0 0 / 0.2);
+      outline: 1px solid rgb(0 0 0 / 0.3);
+      outline-offset: -0.45em;
+    }
+
+    .plate dt { font-size: 0.78em; color: var(--soft); }
+    .plate dd { margin: 0 0 0.6em; font: 600 1.15em/1.25 var(--serif); }
+    .plate dd:last-child { margin-bottom: 0; }
+
+    /* Page block */
+    .page {
+      width: calc(var(--w) - 5px);
+      height: calc(var(--h) - 10px);
+      bottom: 5px;
+      left: calc(var(--w) / -2);
+      transform: rotateY(90deg) translateZ(calc(var(--t) / 2 - 2px));
+      display: flex;
+      flex-direction: column;
+      padding: 2.2em 1.9em 1.6em 2.4em;
+      color: var(--ink);
+      background: linear-gradient(90deg, rgb(60 40 10 / 0.28), transparent 11%), var(--paper);
+      font-family: var(--serif);
+    }
+
+    .page h3 { margin: 0; font-weight: 600; font-size: 1.5em; line-height: 1.12; letter-spacing: -0.015em; }
+    .page h3 + p { margin: 0.4em 0 0; font-size: 0.95em; color: var(--soft); }
+    .page blockquote { margin: auto 0; font-size: 1.12em; line-height: 1.5; text-wrap: pretty; }
+    .page blockquote::first-letter { float: left; font-size: 3.1em; line-height: 0.8; padding: 0.06em 0.08em 0 0; font-weight: 600; }
+    .page footer { font: 0.9em/1.3 var(--sans); color: var(--soft); }
+
+    .edge { position: absolute; background: repeating-linear-gradient(90deg, #efe6d0 0 1px, #dccfb2 1px 3px); }
+
+    .edge--top {
+      width: calc(var(--t) - 4px);
+      left: calc(var(--t) / -2 + 2px);
+      height: calc(var(--w) - 5px);
+      top: calc(var(--w) / -2);
+      transform: translateY(calc(5px - var(--h))) rotateX(90deg);
+    }
+
+    .edge--fore {
+      width: calc(var(--t) - 4px);
+      left: calc(var(--t) / -2 + 2px);
+      height: calc(var(--h) - 10px);
+      bottom: 5px;
+      transform: rotateY(180deg) translateZ(calc(var(--w) / 2 - 5px));
+    }
+
+    .shadow {
+      position: absolute;
+      width: calc(var(--t) + 14px);
+      left: calc(var(--t) / -2 - 7px);
+      height: calc(var(--w) + 14px);
+      top: calc(var(--w) / -2 - 7px);
+      transform: translateY(-1px) rotateX(90deg);
+      background: rgb(0 0 0 / 0.42);
+      filter: blur(8px);
+      pointer-events: none;
+      transition: opacity 0.4s;
+    }
+
+    .is-reading .book.is-active .shadow { opacity: 0; }
+
+    .stage:focus-visible .is-active .cover { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+    /* ---------- Small screens ---------- */
+    @media (max-width: 760px) {
+      .masthead { height: 60px; }
+      .footer   { flex-direction: column; align-items: stretch; gap: 18px; padding-bottom: 18px; }
+      .caption  { min-height: 190px; }
+      .btn--main { flex: 1; }
+      .years button { font-size: 0; }
+      .years [aria-current] { font-size: 14px; }
+      .years li { overflow: visible; }
+    }
+
+    @media (max-height: 560px) {
+      .caption p:last-child { display: none; }
+      .caption { min-height: 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; transition-delay: 0s !important; }
+    }
+  </style>
+</head>
+<body>
+
+  <main class="scene">
+    <div class="stage" role="listbox" tabindex="0" aria-label="Book shelf" aria-orientation="horizontal">
+      <div class="plank plank--top" role="presentation"></div>
+      <div class="plank plank--lip" role="presentation"></div>
+      <div class="scrim" role="presentation"></div>
+    </div>
+  </main>
+
+  <div class="ui">
+    <header class="masthead">
+      <h1>The Classics Shelf</h1>
+      <p>Twelve novels, 1813 to 1925</p>
+    </header>
+
+    <div class="slot" aria-hidden="true"></div>
+
+    <section class="footer" aria-label="Selected book">
+      <div class="caption">
+        <h2 data-title></h2>
+        <p><b data-author></b></p>
+        <p data-blurb></p>
+      </div>
+      <div class="controls">
+        <button class="btn" type="button" data-step="-1" aria-label="Previous book">
+          <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M11.5 3.5 6 9l5.5 5.5" /></svg>
+        </button>
+        <button class="btn btn--main" type="button" data-toggle>Open book</button>
+        <button class="btn" type="button" data-step="1" aria-label="Next book">
+          <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6.5 3.5 12 9l-5.5 5.5" /></svg>
+        </button>
+      </div>
+    </section>
+
+    <nav aria-label="Books by year"><ol class="years"></ol></nav>
+  </div>
+
+  <p class="sr-only" role="status"></p>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* ---------- Cover art ----------
+         Every cover is a small SVG drawn on a 200 x 200 grid in three colours:
+         the cloth, the foil and one accent. */
+      const CLOTH = "var(--book)", FOIL = "var(--foil)", ACCENT = "var(--accent)";
+      const times = (n, draw) => Array.from({ length: n }, (_, i) => draw(i)).join("");
+      const wave = (y) => `M0 ${y}q12.5-14 25 0${"t25 0".repeat(7)}`;
+
+      const spiral = (turns, radius) => "M" + Array.from({ length: turns * 24 + 1 }, (_, i) => {
+        const angle = (i / 24) * Math.PI * 2;
+        const r = (i / (turns * 24)) * radius;
+        return `${(100 + r * Math.cos(angle)).toFixed(1)} ${(100 + r * Math.sin(angle)).toFixed(1)}`;
+      }).join("L");
+
+      const ART = {
+        peacock: times(9, (i) => `
+          <g transform="rotate(${(i - 4) * 20} 100 150) translate(14 21) scale(0.86)">
+            <path d="M100 150V70" stroke="${FOIL}" stroke-width="2" />
+            <ellipse cx="100" cy="52" rx="13" ry="22" fill="${FOIL}" />
+            <ellipse cx="100" cy="48" rx="8" ry="13" fill="${ACCENT}" />
+            <circle cx="100" cy="44" r="4.5" fill="${CLOTH}" />
+          </g>`) + `<path d="M84 190c0-30 6-44 16-58 10 14 16 28 16 58z" fill="${FOIL}" />`,
+
+        lightning: `
+          <circle cx="100" cy="100" r="74" fill="${ACCENT}" />
+          <path d="M122 4 52 112h42l-18 84 74-112h-44z" fill="${FOIL}" />
+          ${times(7, (i) => `<path d="M${14 + i * 28.6} 178v20" stroke="${FOIL}" stroke-width="4" />`)}
+          <path d="M0 188h200" stroke="${FOIL}" stroke-width="2" />`,
+
+        candle: `
+          ${times(4, (i) => `<circle cx="100" cy="88" r="${50 + i * 16}" fill="none" stroke="${ACCENT}" stroke-width="2" opacity="${1 - i * 0.2}" />`)}
+          <path d="M100 18c40 52 44 92 0 120-44-28-40-68 0-120z" fill="${ACCENT}" />
+          <path d="M100 62c22 32 24 58 0 76-24-18-22-44 0-76z" fill="${FOIL}" />
+          <path d="M84 144h32v56H84z" fill="${FOIL}" />`,
+
+        whale: `
+          <path d="M84 150c6-40 0-58-30-68C30 74 16 54 10 30c36 14 68 10 90 36 22-26 54-22 90-36-6 24-20 44-44 52-30 10-36 28-30 68z" fill="${FOIL}" />
+          ${[152, 170, 188].map((y) => `<path d="${wave(y)}" fill="none" stroke="${ACCENT}" stroke-width="7" />`).join("")}`,
+
+        keyhole: `
+          <path d="M100 20a44 44 0 0 1 24 81l16 59H60l16-59a44 44 0 0 1 24-81z" fill="${FOIL}" />
+          <path d="M100 88C70 68 80 46 100 58c20-12 30 10 0 30z" fill="${ACCENT}" />
+          ${times(20, (i) => `<rect x="${(i % 10) * 20}" y="${i < 10 ? 160 : 180}" width="20" height="20" fill="${(i + (i > 9)) % 2 ? FOIL : ACCENT}" />`)}`,
+
+        porthole: `
+          <clipPath id="glass"><circle cx="100" cy="100" r="76" /></clipPath>
+          <circle cx="100" cy="100" r="86" fill="${FOIL}" />
+          <circle cx="100" cy="100" r="74" fill="${CLOTH}" />
+          <g clip-path="url(#glass)" fill="none" stroke="${ACCENT}" stroke-linecap="round">
+            ${times(5, (i) => `<path d="M${60 + i * 20} 190c-30-30 24-50-4-${76 + (i % 2) * 22}" stroke-width="${11 - (i % 2) * 3}" />`)}
+          </g>
+          ${[[64, 74, 8], [132, 62, 11], [112, 44, 5]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${FOIL}" stroke-width="3" />`).join("")}
+          ${times(8, (i) => `<circle cx="100" cy="20" r="3.5" fill="${CLOTH}" transform="rotate(${i * 45 + 22} 100 100)" />`)}`,
+
+        map: `
+          <path d="M34 18l7 23 23 7-23 7-7 23-7-23-23-7 23-7z" fill="${FOIL}" />
+          <path d="M8 190c40-70 70 12 104-44s-4-70 40-92" fill="none" stroke="${FOIL}" stroke-width="6" stroke-dasharray="13 10" />
+          <path d="M146 24l40 40m0-40-40 40" stroke="${ACCENT}" stroke-width="13" />
+          <path d="M118 196c10-22 24-30 40-30s30 10 40 30z" fill="${FOIL}" />
+          <path d="M157 170c0-18 4-30 8-42m0 0c-14-10-28-4-32 8m32-8c12-10 26-4 30 8m-30-8c-4-14-16-18-24-14" fill="none" stroke="${FOIL}" stroke-width="5" stroke-linecap="round" />`,
+
+        portrait: `
+          <clipPath id="oval"><ellipse cx="100" cy="100" rx="64" ry="84" /></clipPath>
+          <ellipse cx="100" cy="100" rx="76" ry="98" fill="${FOIL}" />
+          <ellipse cx="100" cy="100" rx="69" ry="90" fill="none" stroke="${CLOTH}" stroke-width="2" />
+          <g clip-path="url(#oval)">
+            <path d="M0 0h200v200H0z" fill="${ACCENT}" />
+            <path d="M100 0h100v200H100z" fill="${CLOTH}" />
+            <path d="M100 44c-22 0-30 16-28 36 2 18 10 26 16 32v12c-26 6-46 20-52 64h64z" fill="${CLOTH}" />
+            <path d="M100 44c22 0 30 16 28 36-2 18-10 26-16 32v12c26 6 46 20 52 64h-64z" fill="${ACCENT}" />
+          </g>`,
+
+        dial: `
+          <circle cx="100" cy="100" r="92" fill="${FOIL}" />
+          ${times(24, (i) => `<path d="M100 14v${i % 6 ? 9 : 18}" stroke="${ACCENT}" stroke-width="${i % 6 ? 2 : 5}" transform="rotate(${i * 15} 100 100)" />`)}
+          <path d="${spiral(4, 60)}" fill="none" stroke="${CLOTH}" stroke-width="6" stroke-linecap="round" />
+          <path d="M100 100 140 46" stroke="${ACCENT}" stroke-width="6" stroke-linecap="round" />
+          <circle cx="100" cy="100" r="8" fill="${ACCENT}" />`,
+
+        bat: `
+          <circle cx="100" cy="96" r="84" fill="${FOIL}" />
+          ${["", "translate(200 0) scale(-1 1)"].map((flip) => `
+            <path transform="${flip}" fill="${CLOTH}" d="M101 92h-5l-7-15-3 18C64 74 36 76 8 98c18-2 28 6 32 22 12-12 24-8 30 6 8-8 20-4 31 18z" />`).join("")}
+          ${times(5, (i) => `<path d="M${i * 40} 200l20-${[44, 26, 18, 30, 40][i]} 20 ${[44, 26, 18, 30, 40][i]}z" fill="${CLOTH}" stroke="${ACCENT}" stroke-width="2" />`)}`,
+
+        garden: `
+          <path d="M58 200V100a42 42 0 0 1 84 0v100z" fill="${FOIL}" />
+          <path d="M100 62v138M79 70v130M121 70v130" stroke="${CLOTH}" stroke-width="2" />
+          <circle cx="130" cy="140" r="5" fill="${ACCENT}" />
+          ${times(13, (i) => `
+            <g transform="rotate(${(i - 6) * 15} 100 100)">
+              <path d="M100 48c-13-10-13-26 0-36 13 10 13 26 0 36z" fill="${FOIL}" transform="rotate(${i % 2 ? 24 : -24} 100 48)" />
+              ${i % 3 ? "" : `<circle cx="100" cy="46" r="10" fill="${ACCENT}" /><circle cx="100" cy="46" r="3.5" fill="${FOIL}" />`}
+            </g>`)}
+          ${times(8, (i) => `<path d="M0 0c-13-10-13-26 0-36 13 10 13 26 0 36z" fill="${i % 2 ? FOIL : ACCENT}" transform="translate(${i < 4 ? 30 : 170} ${200 - (i % 4) * 24}) rotate(${(i % 2 ? 50 : -50)})" />`)}`,
+
+        deco: `
+          ${times(13, (i) => `<path d="M100 190 96 ${8 + Math.abs(i - 6) * 13}h8z" fill="${i % 2 ? ACCENT : FOIL}" transform="rotate(${(i - 6) * 12.5} 100 190)" />`)}
+          ${times(4, (i) => `<path d="M${100 - (80 - i * 20)} 190a${80 - i * 20} ${80 - i * 20} 0 0 1 ${(80 - i * 20) * 2} 0z" fill="${i % 2 ? ACCENT : FOIL}" stroke="${CLOTH}" stroke-width="3" />`)}
+          <path d="M0 194h200" stroke="${FOIL}" stroke-width="6" />`
+      };
+
+      /* ---------- Data ----------
+         `size` is relative height; thickness comes from the page count. */
+      const BOOKS = [
+        { title: "Pride and Prejudice", author: "Jane Austen", year: 1813, pages: 430, size: 0.92, art: "peacock", cloth: "#0f5a58", foil: "#ecd093", accent: "#7fc4a8",
+          blurb: "Elizabeth Bennet meets the proud Mr Darcy, and both of them turn out to be wrong.",
+          opening: "It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife." },
+        { title: "Frankenstein", author: "Mary Shelley", year: 1818, pages: 280, size: 0.88, art: "lightning", cloth: "#b7c653", foil: "#1f2418", accent: "#f2f0d8",
+          blurb: "A student gives life to a creature, then runs from what he has made.",
+          opening: "You will rejoice to hear that no disaster has accompanied the commencement of an enterprise which you have regarded with such evil forebodings." },
+        { title: "Jane Eyre", author: "Charlotte Brontë", year: 1847, pages: 530, size: 1, art: "candle", cloth: "#8f2a2c", foil: "#f6d6a4", accent: "#e4703a",
+          blurb: "A governess falls for the master of Thornfield Hall, a house with a secret upstairs.",
+          opening: "There was no possibility of taking a walk that day." },
+        { title: "Moby-Dick", author: "Herman Melville", year: 1851, pages: 635, size: 0.97, art: "whale", cloth: "#17375e", foil: "#f3eee2", accent: "#6a9bcb",
+          blurb: "Captain Ahab chases one white whale across every ocean, and takes his crew with him.",
+          opening: "Call me Ishmael. Some years ago—never mind how long precisely—having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world." },
+        { title: "Alice’s Adventures in Wonderland", spine: "Alice in Wonderland", author: "Lewis Carroll", year: 1865, pages: 190, size: 0.84, art: "keyhole", cloth: "#efa3b4", foil: "#2c1d3b", accent: "#c02644",
+          blurb: "A bored girl follows a rabbit down a hole and finds that nothing below makes sense.",
+          opening: "Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do." },
+        { title: "Twenty Thousand Leagues Under the Sea", spine: "20,000 Leagues", author: "Jules Verne", year: 1870, pages: 395, size: 0.99, art: "porthole", cloth: "#0b6f80", foil: "#ffdca8", accent: "#ff8d62",
+          blurb: "Three castaways become the guests, or prisoners, of Captain Nemo aboard the Nautilus.",
+          opening: "The year 1866 was signalised by a remarkable incident, a mysterious and puzzling phenomenon, which doubtless no one has yet forgotten." },
+        { title: "Treasure Island", author: "R. L. Stevenson", year: 1883, pages: 290, size: 0.9, art: "map", cloth: "#e2ab38", foil: "#3b2415", accent: "#bd3027",
+          blurb: "Jim Hawkins finds a map, boards a ship, and learns too late who the cook really is.",
+          opening: "Squire Trelawney, Dr. Livesey, and the rest of these gentlemen having asked me to write down the whole particulars about Treasure Island… I take up my pen." },
+        { title: "The Picture of Dorian Gray", spine: "Dorian Gray", author: "Oscar Wilde", year: 1890, pages: 270, size: 0.94, art: "portrait", cloth: "#4f3673", foil: "#e8d08c", accent: "#c3a0da",
+          blurb: "A young man stays beautiful while his portrait, locked away, ages in his place.",
+          opening: "The studio was filled with the rich odour of roses, and when the light summer wind stirred amidst the trees of the garden, there came through the open door the heavy scent of the lilac." },
+        { title: "The Time Machine", author: "H. G. Wells", year: 1895, pages: 120, size: 0.86, art: "dial", cloth: "#d4552a", foil: "#fcecd4", accent: "#3b1a12",
+          blurb: "An inventor travels to the year 802,701 and finds that humanity has split in two.",
+          opening: "The Time Traveller (for so it will be convenient to speak of him) was expounding a recondite matter to us." },
+        { title: "Dracula", author: "Bram Stoker", year: 1897, pages: 420, size: 1, art: "bat", cloth: "#261b20", foil: "#e0463e", accent: "#8d4747",
+          blurb: "A solicitor visits a count in Transylvania about a house in London. It goes badly.",
+          opening: "3 May. Bistritz.—Left Munich at 8:35 P.M., on 1st May, arriving at Vienna early next morning; should have arrived at 6:46, but train was an hour late." },
+        { title: "The Secret Garden", author: "F. H. Burnett", year: 1911, pages: 330, size: 0.91, art: "garden", cloth: "#2b6746", foil: "#f2dca6", accent: "#e88fa0",
+          blurb: "A lonely girl finds a locked garden on the moors and brings it back to life.",
+          opening: "When Mary Lennox was sent to Misselthwaite Manor to live with her uncle everybody said she was the most disagreeable-looking child ever seen." },
+        { title: "The Great Gatsby", author: "F. Scott Fitzgerald", year: 1925, pages: 180, size: 0.93, art: "deco", cloth: "#eadcbd", foil: "#1c2a3e", accent: "#b1842e",
+          blurb: "A millionaire throws parties for all of New York in the hope that one person will come.",
+          opening: "In my younger and more vulnerable years my father gave me some advice that I’ve been turning over in my mind ever since." }
+      ];
+
+      /* ---------- Constants ---------- */
+      const PERSPECTIVE  = 2200;   // keep in step with .scene in the CSS
+      const COVER_RATIO  = 0.66;   // cover width / height
+      const SHOW_ANGLE   = -64;    // how far the selected book turns
+      const PLANK_FRONT  = 0.68;   // depths below are in cover widths
+      const SCRIM_Z      = 0.74;
+      const READING_Z    = 1.1;
+      const PLANK_LIP    = 16;     // px, as in .plank--lip
+      const GAP          = 3;      // space between books
+      const MOBILE       = 760;
+      const SWIPE        = 40;     // px before a drag counts as a swipe
+      const WHEEL_STEP   = 60;     // wheel distance per book
+      const WHEEL_PAUSE  = 220;    // ms between wheel steps
+
+      /* ---------- Elements ---------- */
+      const $ = (selector) => document.querySelector(selector);
+      const root   = document.documentElement;
+      const scene  = $(".scene");
+      const stage  = $(".stage");
+      const slot   = $(".slot");
+      const years  = $(".years");
+      const status = $("[role=status]");
+      const controls = $(".controls");
+      const toggle = $("[data-toggle]");
+      const steps  = [...document.querySelectorAll("[data-step]")];
+      const text   = { title: $("[data-title]"), author: $("[data-author]"), blurb: $("[data-blurb]") };
+
+      const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+      const setVars = (el, vars) => Object.entries(vars).forEach(([name, value]) => el.style.setProperty(`--${name}`, value));
+
+      /* ---------- State ---------- */
+      const state = { active: 3, reading: false };
+      let metrics = null;
+
+      /* ---------- Build ---------- */
+      const bookTemplate = ({ title, spine, author, year, pages, art, opening }) => `
+        <div class="book__body">
+          <div class="shadow"></div>
+          <div class="face board board--back cloth"></div>
+          <div class="edge edge--top"></div>
+          <div class="edge edge--fore"></div>
+          <div class="face page">
+            <h3>${title}</h3>
+            <p>${author}</p>
+            <blockquote>${opening}</blockquote>
+            <footer>First published in ${year}</footer>
+          </div>
+          <div class="face spine cloth"><span>${spine ?? title}</span><small>${author.split(" ").at(-1)}</small></div>
+          <div class="face board board--front">
+            <div class="leaf">
+              <div class="cover cloth">
+                <strong class="${title.length > 22 ? "is-long" : ""}">${title}</strong>
+                <svg viewBox="0 0 200 200" fill="none">${ART[art]}</svg>
+                <span>${author}</span>
+              </div>
+              <div class="inside">
+                <dl class="plate">
+                  <dt>Written by</dt><dd>${author}</dd>
+                  <dt>First published</dt><dd>${year}</dd>
+                  <dt>Length</dt><dd>about ${pages} pages</dd>
+                </dl>
+              </div>
+            </div>
+          </div>
+        </div>`;
+
+      const bookEls = BOOKS.map((book, i) => {
+        const el = document.createElement("div");
+        el.className = "book";
+        el.id = `book-${i}`;
+        el.dataset.index = i;
+        el.setAttribute("role", "option");
+        el.setAttribute("aria-label", `${book.title} by ${book.author}, ${book.year}`);
+        el.innerHTML = bookTemplate(book);
+        setVars(el, { book: book.cloth, foil: book.foil, accent: book.accent });
+        return el;
+      });
+
+      const yearEls = BOOKS.map((book, i) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = book.year;
+        button.setAttribute("aria-label", `${book.year}, ${book.title}`);
+        button.addEventListener("click", () => select(i));
+        return button;
+      });
+
+      stage.append(...bookEls);
+      years.append(...yearEls.map((button) => {
+        const item = document.createElement("li");
+        item.append(button);
+        return item;
+      }));
+
+      /* ---------- Layout ----------
+         measure() reads the viewport and sizes the books; it runs on resize.
+         arrange() only places them, so it is cheap to run on every change.
+         CSS transitions do all of the movement. */
+      const measure = () => {
+        const area   = slot.getBoundingClientRect();
+        const width  = innerWidth;
+        const eye    = area.top - area.height * 0.02;
+        const unit   = Math.max(120, Math.min(area.height * 0.8, width * 0.78, 540));
+        const cover  = unit * COVER_RATIO;
+
+        // Raise the floor until the front edge of the plank clears the caption.
+        const front  = PERSPECTIVE / (PERSPECTIVE - cover * PLANK_FRONT);
+        const floor  = eye + (area.bottom - 24 - eye) / front - PLANK_LIP;
+
+        const sizes = BOOKS.map(({ pages, size, title, spine }, i) => {
+          const h = unit * size;
+          const w = h * COVER_RATIO;
+          const t = unit * (0.075 + pages * 0.00019);
+          const letters = (spine ?? title).length;
+          const type = Math.min(t * 0.42, h * 0.058, (h * 0.62) / (letters * 0.54));
+          setVars(bookEls[i], { h: `${h}px`, w: `${w}px`, t: `${t}px`, "spine-type": `${type}px` });
+          return { h, w, t };
+        });
+
+        setVars(scene, {
+          eye: `${eye}px`,
+          floor: `${floor}px`,
+          depth: `${cover * PLANK_FRONT * 2}px`,
+          "scrim-z": `${cover * SCRIM_Z}px`
+        });
+
+        metrics = { width, controlsTop: controls.getBoundingClientRect().top, floor, eye, cover, sizes };
+      };
+
+      const shelfPoses = () => {
+        const { width, cover, sizes } = metrics;
+        const angle = Math.abs(SHOW_ANGLE) * Math.PI / 180;
+
+        // The selected book needs room for its turned cover.
+        const slots = sizes.map(({ w, t }, i) =>
+          i === state.active ? (w * Math.sin(angle) + t * Math.cos(angle)) * 1.1 + w * 0.24 : t + GAP);
+        const total = slots.reduce((sum, n) => sum + n, 0);
+
+        let edge = -total / 2;
+        const centres = slots.map((n) => (edge += n) - n / 2);
+
+        // Pan only when the row is wider than the screen.
+        const overflow = Math.max(0, total / 2 - width / 2 + 32);
+        const pan = clamp(centres[state.active], -overflow, overflow);
+
+        // Books differ in depth, so line them up by their spines.
+        return sizes.map(({ w }, i) => {
+          const shown = i === state.active;
+          return { x: centres[i] - pan, y: 0, z: shown ? w * 0.22 : (cover - w) / 2, turn: shown ? SHOW_ANGLE : 0, zoom: 1 };
+        });
+      };
+
+      // Centres the open spread, undoing perspective so it lands at an exact screen size.
+      const readingPose = ({ w, h, t }) => {
+        const { width, controlsTop, floor, eye, cover } = metrics;
+        const narrow = width < MOBILE;
+        const top    = 76;
+        const bottom = controlsTop - 28;
+        const z      = cover * READING_Z;
+        const depth  = PERSPECTIVE / (PERSPECTIVE - z - t / 2);
+        const zoom   = Math.min((bottom - top) / h, (width * (narrow ? 0.86 : 0.88)) / (narrow ? w : w * 2)) / depth;
+        const base   = (top + bottom + h * zoom * depth) / 2;
+
+        return {
+          x: narrow ? 0 : (w * zoom) / 2,
+          y: eye + (base - eye) / depth - floor,
+          z, turn: -90, zoom
+        };
+      };
+
+      const arrange = () => {
+        const poses = shelfPoses();
+        if (state.reading) poses[state.active] = readingPose(metrics.sizes[state.active]);
+
+        poses.forEach(({ x, y, z, turn, zoom }, i) =>
+          setVars(bookEls[i], { x: `${x}px`, y: `${y}px`, z: `${z}px`, turn: `${turn}deg`, zoom }));
+      };
+
+      /* ---------- Render ---------- */
+      const render = () => {
+        const { active, reading } = state;
+        const book = BOOKS[active];
+
+        root.classList.toggle("is-reading", reading);
+        setVars(root, { cloth: book.cloth });
+        setVars(scene, { tilt: "0deg" });
+
+        bookEls.forEach((el, i) => {
+          el.classList.toggle("is-active", i === active);
+          el.setAttribute("aria-selected", i === active);
+        });
+        yearEls.forEach((el, i) => {
+          if (i === active) el.setAttribute("aria-current", "true");
+          else el.removeAttribute("aria-current");
+        });
+        stage.setAttribute("aria-activedescendant", bookEls[active].id);
+
+        text.title.textContent  = book.title;
+        text.author.textContent = book.author;
+        text.blurb.textContent  = book.blurb;
+        toggle.textContent = reading ? "Close book" : "Open book";
+        steps.forEach((button) => { button.disabled = !BOOKS[active + Number(button.dataset.step)]; });
+
+        status.textContent = reading
+          ? `${book.title}, open. ${book.opening}`
+          : `${book.title} by ${book.author}. ${book.blurb}`;
+
+        arrange();
+      };
+
+      /* ---------- Actions ---------- */
+      const select = (index) => {
+        const next = clamp(index, 0, BOOKS.length - 1);
+        if (next === state.active) return;
+        state.active = next;
+        render();
+      };
+
+      const step = (by) => select(state.active + by);
+
+      const read = (reading) => {
+        if (reading === state.reading) return;
+        state.reading = reading;
+        render();
+      };
+
+      /* ---------- Input ---------- */
+      toggle.addEventListener("click", () => read(!state.reading));
+      steps.forEach((button) => button.addEventListener("click", () => step(Number(button.dataset.step))));
+
+      const KEYS = {
+        ArrowLeft:  () => step(-1),
+        ArrowRight: () => step(1),
+        Home:       () => select(0),
+        End:        () => select(BOOKS.length - 1),
+        Escape:     () => read(false)
+      };
+
+      addEventListener("keydown", (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        const onShelf = event.target === stage && (event.key === "Enter" || event.key === " ");
+        const action = onShelf ? () => read(!state.reading) : KEYS[event.key];
+        if (!action) return;
+        event.preventDefault();
+        action();
+      });
+
+      let pressX = null;
+      let swiped = false;
+
+      scene.addEventListener("pointerdown", (event) => { pressX = event.clientX; swiped = false; });
+
+      addEventListener("pointerup", (event) => {
+        if (pressX === null) return;
+        const distance = event.clientX - pressX;
+        pressX = null;
+        if (Math.abs(distance) < SWIPE) return;
+        swiped = true;   // the click that follows a swipe is not a tap
+        step(distance < 0 ? 1 : -1);
+      });
+
+      addEventListener("pointercancel", () => { pressX = null; });
+
+      scene.addEventListener("click", (event) => {
+        if (swiped) return;
+        const el = event.target.closest(".book");
+        if (!el) return read(false);
+        const index = Number(el.dataset.index);
+        if (index === state.active) read(!state.reading);
+        else select(index);
+      });
+
+      let wheelTotal = 0;
+      let wheelAt = 0;
+
+      addEventListener("wheel", (event) => {
+        if (event.ctrlKey) return;   // leave pinch zoom alone
+        if (event.timeStamp - wheelAt < WHEEL_PAUSE) return;
+        wheelTotal += Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+        if (Math.abs(wheelTotal) < WHEEL_STEP) return;
+        step(Math.sign(wheelTotal));
+        wheelTotal = 0;
+        wheelAt = event.timeStamp;
+      }, { passive: true });
+
+      // The selected book follows the mouse a little.
+      scene.addEventListener("pointermove", (event) => {
+        if (event.pointerType !== "mouse" || state.reading) return;
+        setVars(scene, { tilt: `${((event.clientX / innerWidth - 0.5) * 22).toFixed(2)}deg` });
+      });
+
+      /* ---------- Start ---------- */
+      new ResizeObserver(() => { measure(); arrange(); }).observe(slot);
+
+      measure();
+      render();
+    })();
+  </script>
+</body>
+</html>
