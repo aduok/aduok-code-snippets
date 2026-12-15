@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OTP Verification Form</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f0f13;
+    --violet: #a855f7;
+    --blue: #3b82f6;
+    --pink: #ec4899;
+    --green: #22c55e;
+    --red: #f43f5e;
+    --text: #fff;
+    --muted: rgba(255,255,255,0.5);
+    --ease: cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  body {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    background: var(--bg);
+    font-family: 'DM Sans', sans-serif;
+    color: var(--text);
+    padding: 20px;
+    overflow-x: hidden;
+  }
+
+  /* Animated background blobs */
+  .bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+  .blob {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(80px);
+    opacity: 0.15;
+    animation: drift 12s ease-in-out infinite alternate;
+    transition: background 0.8s;
+  }
+  .blob-1 { width: 500px; height: 500px; background: var(--violet); top: -120px; left: -120px; }
+  .blob-2 { width: 400px; height: 400px; background: var(--blue); bottom: -100px; right: -100px; animation-delay: -4s; }
+  .blob-3 { width: 300px; height: 300px; background: var(--pink); top: 45%; left: 50%; animation-delay: -8s; }
+  body.verified .blob { background: var(--green); }
+
+  @keyframes drift {
+    from { transform: translate(0, 0) scale(1); }
+    to   { transform: translate(40px, -30px) scale(1.1); }
+  }
+
+  /* CARD */
+  .otp-card {
+    position: relative; z-index: 1;
+    width: 100%;
+    max-width: 440px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 24px;
+    padding: 40px 32px 32px;
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    text-align: center;
+    box-shadow: 0 30px 60px rgba(0,0,0,0.4);
+  }
+
+  /* LOCK + PROGRESS RING */
+  .lock {
+    width: 120px; height: 120px;
+    margin: 0 auto 24px;
+    position: relative;
+  }
+  .lock svg { width: 100%; height: 100%; overflow: visible; }
+
+  .ring-track { fill: none; stroke: rgba(255,255,255,0.08); stroke-width: 4; }
+  .ring-seg {
+    fill: none;
+    stroke: var(--violet);
+    stroke-width: 4;
+    stroke-linecap: round;
+    opacity: 0;
+    transition: opacity 0.25s, stroke 0.4s;
+    filter: drop-shadow(0 0 4px rgba(168,85,247,0.8));
+  }
+  .ring-seg.on { opacity: 1; }
+  .lock.error .ring-seg { stroke: var(--red); filter: drop-shadow(0 0 4px rgba(244,63,94,0.8)); }
+  .lock.unlocked .ring-seg { stroke: var(--green); filter: drop-shadow(0 0 4px rgba(34,197,94,0.8)); }
+
+  .shackle {
+    fill: none;
+    stroke: rgba(255,255,255,0.85);
+    stroke-width: 6;
+    stroke-linecap: round;
+    transform-box: view-box;
+    transform-origin: 72px 56px;   /* right leg of the shackle */
+    transition: transform 0.6s var(--ease), stroke 0.4s;
+  }
+  .lock.unlocked .shackle {
+    transform: translateY(-9px) rotate(-28deg);
+    stroke: var(--green);
+  }
+
+  .lock-body {
+    fill: url(#lockGrad);
+    transition: fill 0.4s;
+  }
+  .keyhole { fill: rgba(15,15,19,0.85); }
+
+  .lock.error svg { animation: wobble 0.5s; }
+  @keyframes wobble {
+    0%, 100% { transform: rotate(0); }
+    20% { transform: rotate(-8deg); }
+    40% { transform: rotate(7deg); }
+    60% { transform: rotate(-5deg); }
+    80% { transform: rotate(3deg); }
+  }
+
+  /* TEXT */
+  h1 {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+    margin-bottom: 8px;
+  }
+  .sub {
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--muted);
+    margin-bottom: 28px;
+  }
+  .sub strong {
+    font-family: 'Space Mono', monospace;
+    font-weight: 400;
+    color: rgba(255,255,255,0.85);
+  }
+
+  /* OTP INPUTS */
+  .otp-inputs {
+    border: none;
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .otp-inputs legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .dash {
+    align-self: center;
+    width: 10px; height: 2px;
+    border-radius: 2px;
+    background: rgba(255,255,255,0.2);
+  }
+
+  .slot {
+    position: relative;
+    width: 52px; height: 62px;
+  }
+
+  .slot input {
+    width: 100%; height: 100%;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 14px;
+    font-family: 'Space Mono', monospace;
+    font-size: 26px;
+    font-weight: 700;
+    text-align: center;
+    color: var(--text);
+    caret-color: transparent;
+    outline: none;
+    -webkit-appearance: none;
+    transition: border-color 0.2s, background 0.2s, box-shadow 0.2s, transform 0.2s, color 0.3s;
+  }
+
+  .slot input::selection { background: transparent; }
+
+  .slot input:focus {
+    border-color: rgba(168,85,247,0.6);
+    background: rgba(168,85,247,0.08);
+    box-shadow: 0 0 0 3px rgba(168,85,247,0.15);
+  }
+
+  /* Custom blinking caret in an empty, focused slot */
+  .slot::after {
+    content: '';
+    position: absolute;
+    left: 50%; top: 50%;
+    width: 2px; height: 26px;
+    margin: -13px 0 0 -1px;
+    border-radius: 2px;
+    background: var(--violet);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .slot:focus-within:has(input:placeholder-shown)::after {
+    animation: blink 1s steps(1) infinite;
+  }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+  .slot.filled input {
+    border-color: rgba(168,85,247,0.45);
+    animation: pop 0.35s var(--ease);
+  }
+  @keyframes pop {
+    0%   { transform: scale(0.85) translateY(6px); }
+    100% { transform: scale(1) translateY(0); }
+  }
+
+  /* Error */
+  .otp-inputs.error { animation: shake 0.45s; }
+  .otp-inputs.error input {
+    border-color: var(--red);
+    background: rgba(244,63,94,0.1);
+    color: var(--red);
+    box-shadow: 0 0 0 3px rgba(244,63,94,0.15);
+  }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-10px); }
+    40% { transform: translateX(9px); }
+    60% { transform: translateX(-6px); }
+    80% { transform: translateX(3px); }
+  }
+
+  /* Success: staggered green wave */
+  .otp-inputs.success input {
+    border-color: var(--green);
+    background: rgba(34,197,94,0.1);
+    color: var(--green);
+    animation: wave 0.5s var(--ease) both;
+    animation-delay: calc(var(--i) * 60ms);
+  }
+  @keyframes wave {
+    0%   { transform: translateY(0); }
+    40%  { transform: translateY(-10px); }
+    100% { transform: translateY(0); }
+  }
+
+  .otp-inputs input:disabled { cursor: default; }
+
+  /* STATUS */
+  .status {
+    min-height: 20px;
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 20px;
+    transition: color 0.2s;
+  }
+  .status.error { color: var(--red); }
+  .status.success { color: var(--green); }
+
+  /* BUTTON */
+  .verify-btn {
+    width: 100%;
+    height: 52px;
+    background: linear-gradient(135deg, var(--violet), #7c3aed);
+    border: none;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 500;
+    color: #fff;
+    font-family: 'DM Sans', sans-serif;
+    cursor: pointer;
+    letter-spacing: 0.5px;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    transition: opacity 0.2s, transform 0.15s, background 0.4s;
+  }
+  .verify-btn::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(135deg, rgba(255,255,255,0.15), transparent);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .verify-btn:hover:not(:disabled) { transform: translateY(-1px); }
+  .verify-btn:hover:not(:disabled)::before { opacity: 1; }
+  .verify-btn:active:not(:disabled) { transform: translateY(0); }
+  .verify-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .verify-btn.loading { opacity: 1; cursor: progress; }
+  .verify-btn.done {
+    opacity: 1;
+    cursor: default;
+    background: linear-gradient(135deg, var(--green), #16a34a);
+  }
+
+  .spinner {
+    display: none;
+    width: 18px; height: 18px;
+    border: 2px solid rgba(255,255,255,0.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+  .verify-btn.loading .spinner { display: block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* RESEND */
+  .resend {
+    margin-top: 20px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .resend-btn {
+    background: none;
+    border: none;
+    font: inherit;
+    font-weight: 500;
+    color: var(--violet);
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 6px;
+  }
+  .resend-btn:disabled { color: rgba(255,255,255,0.35); cursor: default; }
+  .resend-btn:not(:disabled):hover { text-decoration: underline; }
+  .resend-btn:focus-visible, .verify-btn:focus-visible {
+    outline: 2px solid var(--violet);
+    outline-offset: 3px;
+  }
+  .timer { font-family: 'Space Mono', monospace; }
+
+  .hint {
+    margin-top: 14px;
+    font-size: 12px;
+    color: rgba(255,255,255,0.3);
+  }
+  .hint code {
+    font-family: 'Space Mono', monospace;
+    color: rgba(255,255,255,0.55);
+    letter-spacing: 2px;
+  }
+
+  @media (max-width: 420px) {
+    .otp-card { padding: 32px 20px 24px; }
+    .otp-inputs { gap: 6px; }
+    .slot { width: 42px; height: 54px; }
+    .slot input { font-size: 22px; border-radius: 12px; }
+    .dash { width: 6px; }
+  }
+
+  @media (max-width: 360px) {
+    body { padding: 12px; }
+    .otp-card { padding: 28px 14px 20px; }
+    .otp-inputs { gap: 5px; }
+    .slot { width: 36px; height: 48px; }
+    .slot input { font-size: 20px; border-radius: 10px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="bg">
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+  <div class="blob blob-3"></div>
+</div>
+
+<main class="otp-card">
+  <!-- Lock with 6-segment progress ring -->
+  <div class="lock" id="lock" aria-hidden="true">
+    <svg viewBox="0 0 120 120">
+      <defs>
+        <linearGradient id="lockGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#a855f7"/>
+          <stop offset="100%" stop-color="#3b82f6"/>
+        </linearGradient>
+      </defs>
+      <circle class="ring-track" cx="60" cy="60" r="56"/>
+      <g id="ring"></g>
+      <path class="shackle" d="M48 56 V44 a12 12 0 0 1 24 0 V56"/>
+      <rect class="lock-body" x="38" y="54" width="44" height="34" rx="8"/>
+      <circle class="keyhole" cx="60" cy="68" r="4.5"/>
+      <rect class="keyhole" x="58" y="70" width="4" height="9" rx="2"/>
+    </svg>
+  </div>
+
+  <h1 id="title">Verify it's you</h1>
+  <p class="sub" id="sub">Enter the 6-digit code we sent to<br><strong>+1 ••• ••• 4821</strong></p>
+
+  <form id="otpForm" novalidate>
+    <fieldset class="otp-inputs" id="otpInputs">
+      <legend>Verification code</legend>
+      <!-- Slots are generated by JS (3 + dash + 3) -->
+    </fieldset>
+
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+
+    <button type="submit" class="verify-btn" id="verifyBtn" disabled>
+      <span class="spinner"></span>
+      <span id="btnLabel">Verify</span>
+    </button>
+  </form>
+
+  <p class="resend">
+    Didn't get a code?
+    <button type="button" class="resend-btn" id="resendBtn" disabled>
+      Resend in <span class="timer" id="timer">0:30</span>
+    </button>
+  </p>
+
+  <p class="hint">Demo code: <code>246810</code></p>
+</main>
+
+<script>
+  /* ---- Settings ---- */
+  const LENGTH = 6;
+  const DEMO_CODE = '246810';     // replace verify() with your API call
+  const RESEND_SECONDS = 30;
+
+  const fieldset  = document.getElementById('otpInputs');
+  const ringGroup = document.getElementById('ring');
+  const lock      = document.getElementById('lock');
+  const statusEl  = document.getElementById('status');
+  const verifyBtn = document.getElementById('verifyBtn');
+  const btnLabel  = document.getElementById('btnLabel');
+  const titleEl   = document.getElementById('title');
+  const subEl     = document.getElementById('sub');
+  const resendBtn = document.getElementById('resendBtn');
+  const form      = document.getElementById('otpForm');
+
+  /* ---- Build the input slots ---- */
+  const inputs = [];
+  for (let i = 0; i < LENGTH; i++) {
+    if (i === LENGTH / 2) {
+      const dash = document.createElement('span');
+      dash.className = 'dash';
+      fieldset.appendChild(dash);
+    }
+    const slot = document.createElement('div');
+    slot.className = 'slot';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.maxLength = i === 0 ? LENGTH : 1;   // first box accepts SMS autofill of the whole code
+    input.placeholder = ' ';
+    input.autocomplete = i === 0 ? 'one-time-code' : 'off';
+    input.setAttribute('aria-label', `Digit ${i + 1} of ${LENGTH}`);
+    input.style.setProperty('--i', i);
+    slot.appendChild(input);
+    fieldset.appendChild(slot);
+    inputs.push(input);
+  }
+
+  /* ---- Build the ring: one arc per digit ---- */
+  const R = 56, C = 2 * Math.PI * R, GAP = 10;
+  const segLen = C / LENGTH - GAP;
+  const segs = [];
+  for (let i = 0; i < LENGTH; i++) {
+    const seg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    seg.setAttribute('class', 'ring-seg');
+    seg.setAttribute('cx', 60);
+    seg.setAttribute('cy', 60);
+    seg.setAttribute('r', R);
+    seg.setAttribute('stroke-dasharray', `${segLen} ${C}`);
+    const angle = -90 + (360 / LENGTH) * i + (GAP / C) * 180;
+    seg.setAttribute('transform', `rotate(${angle} 60 60)`);
+    ringGroup.appendChild(seg);
+    segs.push(seg);
+  }
+
+  /* ---- Helpers ---- */
+  const code = () => inputs.map(i => i.value).join('');
+
+  function render() {
+    inputs.forEach((input, i) => {
+      input.parentElement.classList.toggle('filled', input.value !== '');
+      segs[i].classList.toggle('on', input.value !== '');
+    });
+    verifyBtn.disabled = code().length !== LENGTH;
+  }
+
+  function setStatus(msg, type = '') {
+    statusEl.textContent = msg;
+    statusEl.className = 'status' + (type ? ' ' + type : '');
+  }
+
+  // Put a string of digits into the boxes starting at `start`
+  function fillFrom(start, digits) {
+    digits = digits.replace(/\D/g, '');
+    let i = start;
+    for (const d of digits) {
+      if (i >= LENGTH) break;
+      inputs[i].value = d;
+      i++;
+    }
+    render();
+    const next = Math.min(i, LENGTH - 1);
+    inputs[next].focus();
+    if (code().length === LENGTH) form.requestSubmit();
+  }
+
+  function clearError() {
+    fieldset.classList.remove('error');
+    lock.classList.remove('error');
+    if (statusEl.classList.contains('error')) setStatus('');
+  }
+
+  /* ---- Input events ---- */
+  inputs.forEach((input, i) => {
+    input.addEventListener('input', () => {
+      clearError();
+      const value = input.value;
+      input.value = '';
+      if (value.replace(/\D/g, '') === '') { render(); return; }
+      fillFrom(i, value);
+    });
+
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        clearError();
+        if (input.value) {
+          input.value = '';
+        } else if (i > 0) {
+          inputs[i - 1].value = '';
+          inputs[i - 1].focus();
+        }
+        render();
+      } else if (e.key === 'ArrowLeft' && i > 0) {
+        e.preventDefault();
+        inputs[i - 1].focus();
+      } else if (e.key === 'ArrowRight' && i < LENGTH - 1) {
+        e.preventDefault();
+        inputs[i + 1].focus();
+      }
+    });
+
+    input.addEventListener('paste', e => {
+      e.preventDefault();
+      clearError();
+      fillFrom(i, (e.clipboardData || window.clipboardData).getData('text'));
+    });
+
+    // Select the digit on focus so typing replaces it
+    input.addEventListener('focus', () => input.select());
+    input.addEventListener('click', () => input.select());
+  });
+
+  /* ---- Verify ---- */
+  // Swap this for a real request, e.g. fetch('/api/verify', { method: 'POST', body: ... })
+  function verify(value) {
+    return new Promise(resolve => setTimeout(() => resolve(value === DEMO_CODE), 900));
+  }
+
+  let busy = false;
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (busy || code().length !== LENGTH) return;
+    busy = true;
+
+    verifyBtn.classList.add('loading');
+    btnLabel.textContent = 'Verifying…';
+    setStatus('');
+    inputs.forEach(i => i.disabled = true);
+
+    const ok = await verify(code());
+    verifyBtn.classList.remove('loading');
+
+    if (ok) {
+      fieldset.classList.add('success');
+      lock.classList.add('unlocked');
+      document.body.classList.add('verified');
+      verifyBtn.classList.add('done');
+      verifyBtn.disabled = true;
+      btnLabel.textContent = 'Verified ✓';
+      titleEl.textContent = "You're in!";
+      subEl.textContent = 'Your phone number has been verified.';
+      setStatus('Code verified. Redirecting…', 'success');
+      stopTimer();
+      resendBtn.disabled = true;
+      resendBtn.textContent = '';
+      resendBtn.parentElement.style.visibility = 'hidden';
+      return;
+    }
+
+    // Wrong code: shake, clear, refocus
+    btnLabel.textContent = 'Verify';
+    fieldset.classList.add('error');
+    lock.classList.add('error');
+    setStatus('That code is incorrect. Try again.', 'error');
+    setTimeout(() => {
+      inputs.forEach(i => { i.value = ''; i.disabled = false; });
+      fieldset.classList.remove('error');
+      lock.classList.remove('error');
+      render();
+      inputs[0].focus();
+      busy = false;
+    }, 700);
+  });
+
+  /* ---- Resend countdown ---- */
+  let timerId = null;
+  function startTimer() {
+    let left = RESEND_SECONDS;
+    resendBtn.disabled = true;
+    resendBtn.innerHTML = 'Resend in <span class="timer" id="timer">0:30</span>';
+    const timer = document.getElementById('timer');
+    const tick = () => {
+      timer.textContent = `0:${String(left).padStart(2, '0')}`;
+      if (left-- <= 0) {
+        stopTimer();
+        resendBtn.disabled = false;
+        resendBtn.textContent = 'Resend code';
+      }
+    };
+    tick();
+    timerId = setInterval(tick, 1000);
+  }
+  function stopTimer() { clearInterval(timerId); }
+
+  resendBtn.addEventListener('click', () => {
+    inputs.forEach(i => i.value = '');
+    clearError();
+    render();
+    setStatus('A new code is on its way.');
+    inputs[0].focus();
+    startTimer();
+  });
+
+  startTimer();
+  render();
+  inputs[0].focus();
+</script>
+</body>
+</html>
