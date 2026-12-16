@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Morphing Notification Island</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --green: #34d399;
+    --red: #f43f5e;
+    --orange: #fb923c;
+    --blue: #60a5fa;
+    --muted: rgba(255,255,255,0.55);
+    --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  body {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    padding: 20px 12px;
+    background: #0b0b0f;
+    font-family: 'Inter', system-ui, sans-serif;
+    color: #fff;
+    overflow-x: hidden;
+  }
+
+  /* ---------- PHONE ---------- */
+  .phone {
+    width: 414px;
+    height: 868px;
+    flex: none;
+    border-radius: 64px;
+    padding: 12px;
+    background: #16161b;
+    box-shadow:
+      0 0 0 2px #2a2a31,
+      0 40px 80px rgba(0,0,0,0.6),
+      inset 0 0 0 1px rgba(255,255,255,0.06);
+  }
+
+  .screen {
+    position: relative;
+    width: 390px;
+    height: 844px;
+    border-radius: 52px;
+    overflow: hidden;
+    background:
+      radial-gradient(120% 70% at 15% 10%, #4c1d95 0%, transparent 60%),
+      radial-gradient(100% 60% at 90% 40%, #be185d 0%, transparent 55%),
+      radial-gradient(120% 80% at 40% 100%, #1d4ed8 0%, transparent 60%),
+      #0f0c1d;
+  }
+
+  /* Status bar */
+  .status {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 54px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 32px 0 44px;
+    font-size: 16px;
+    font-weight: 600;
+    transition: opacity 0.25s;
+  }
+  /* Hide the status bar while the island is wide enough to cover it */
+  .screen.covered .status { opacity: 0; }
+  .status-right { display: flex; align-items: center; gap: 7px; }
+  .signal { display: flex; align-items: flex-end; gap: 2px; height: 11px; }
+  .signal i { width: 3px; background: #fff; border-radius: 1px; }
+  .signal i:nth-child(1) { height: 4px; }
+  .signal i:nth-child(2) { height: 6px; }
+  .signal i:nth-child(3) { height: 8px; }
+  .signal i:nth-child(4) { height: 11px; }
+  .battery {
+    width: 25px; height: 12px;
+    border: 1.5px solid rgba(255,255,255,0.5);
+    border-radius: 4px;
+    padding: 1.5px;
+    position: relative;
+  }
+  .battery::before { content: ''; display: block; width: 75%; height: 100%; background: #fff; border-radius: 1.5px; }
+  .battery::after {
+    content: '';
+    position: absolute;
+    right: -4px; top: 3px;
+    width: 2px; height: 4px;
+    border-radius: 0 1px 1px 0;
+    background: rgba(255,255,255,0.5);
+  }
+
+  /* Lock-screen clock */
+  .lock {
+    position: absolute;
+    top: 120px; left: 0; right: 0;
+    text-align: center;
+    pointer-events: none;
+    transition: filter 0.5s, opacity 0.5s;
+  }
+  .lock-date { font-size: 19px; font-weight: 500; color: rgba(255,255,255,0.8); }
+  .lock-time { font-size: 92px; font-weight: 600; letter-spacing: -3px; line-height: 1.05; }
+  .screen.dim .lock { filter: blur(6px); opacity: 0.55; }
+
+  .hint {
+    position: absolute;
+    bottom: 40px; left: 0; right: 0;
+    text-align: center;
+    font-size: 13px;
+    color: rgba(255,255,255,0.5);
+  }
+
+  /* ---------- THE ISLAND ---------- */
+  .island {
+    position: absolute;
+    top: 11px;
+    left: 50%;
+    translate: -50% 0;
+    width: 126px;                 /* width, height and radius are driven by the spring in JS */
+    height: 37px;
+    border-radius: 19px;
+    background: #000;
+    overflow: hidden;
+    z-index: 10;
+    cursor: default;
+    transition: scale 0.25s var(--spring), box-shadow 0.4s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .island[data-state="music"], .island[data-state="player"] { cursor: pointer; }
+  .island.big { box-shadow: 0 18px 40px rgba(0,0,0,0.55); }
+  .island:active { scale: 0.97; }
+  .island:focus-visible { outline: 2px solid rgba(255,255,255,0.6); outline-offset: 3px; }
+
+  /* Each state has its own pane. Panes are laid out at their final size
+     and centred, so the island "uncovers" them as it grows. */
+  .pane {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    opacity: 0;
+    filter: blur(8px);
+    scale: 0.9;
+    pointer-events: none;
+    transition: opacity 0.15s, filter 0.15s, scale 0.2s;
+  }
+  .pane.show {
+    opacity: 1;
+    filter: blur(0);
+    scale: 1;
+    pointer-events: auto;
+    transition: opacity 0.3s 0.1s, filter 0.3s 0.1s, scale 0.5s 0.06s var(--spring);
+  }
+
+  /* Compact panes: something on the left, something on the right */
+  .pane--compact { justify-content: space-between; padding: 0 10px 0 7px; }
+
+  .icon { width: 20px; height: 20px; flex: none; }
+  .icon-fill { fill: currentColor; }
+  .icon-line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  .mono { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+  /* Album art */
+  .art {
+    flex: none;
+    background: linear-gradient(135deg, #f97316, #ec4899 55%, #8b5cf6);
+    position: relative;
+    overflow: hidden;
+  }
+  .art::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at 30% 25%, rgba(255,255,255,0.45), transparent 45%);
+  }
+  .art--sm { width: 24px; height: 24px; border-radius: 7px; }
+  .art--lg { width: 58px; height: 58px; border-radius: 14px; }
+
+  /* Equaliser bars */
+  .bars { display: flex; align-items: center; gap: 2.5px; height: 18px; }
+  .bars i {
+    width: 3px;
+    height: 100%;
+    border-radius: 2px;
+    background: linear-gradient(#f97316, #ec4899);
+    transform-origin: center;
+    animation: eq 0.9s ease-in-out infinite alternate;
+  }
+  .bars i:nth-child(1) { animation-duration: 0.7s; }
+  .bars i:nth-child(2) { animation-duration: 0.95s; animation-delay: -0.3s; }
+  .bars i:nth-child(3) { animation-duration: 0.6s; animation-delay: -0.5s; }
+  .bars i:nth-child(4) { animation-duration: 0.85s; animation-delay: -0.2s; }
+  .bars i:nth-child(5) { animation-duration: 0.75s; animation-delay: -0.6s; }
+  @keyframes eq { from { transform: scaleY(0.2); } to { transform: scaleY(1); } }
+  .paused .bars i { animation-play-state: paused; }
+  .bars--green i { background: var(--green); }
+
+  /* Expanded music player */
+  .pane--player { flex-direction: column; align-items: stretch; padding: 20px 22px 16px; gap: 14px; }
+  .player-top { display: flex; align-items: center; gap: 14px; }
+  .meta { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .song { font-size: 16px; font-weight: 600; }
+  .artist { font-size: 14px; color: var(--muted); }
+  .progress { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--muted); }
+  .progress .mono { width: 34px; font-weight: 500; }
+  .progress .mono:last-child { text-align: right; }
+  .track { flex: 1; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.18); overflow: hidden; }
+  .fill { height: 100%; width: 0; background: #fff; border-radius: 3px; }
+  .controls { display: flex; justify-content: center; align-items: center; gap: 40px; }
+  .ctrl {
+    background: none;
+    border: none;
+    color: #fff;
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 50%;
+    transition: scale 0.2s var(--spring), opacity 0.2s;
+  }
+  .ctrl:hover { opacity: 0.8; }
+  .ctrl:active { scale: 0.85; }
+  .ctrl .icon { width: 26px; height: 26px; }
+  .ctrl--main .icon { width: 34px; height: 34px; }
+  .ctrl:focus-visible { outline: 2px solid rgba(255,255,255,0.6); }
+
+  /* Incoming call */
+  .pane--call { gap: 12px; padding: 0 14px; }
+  .avatar {
+    width: 48px; height: 48px;
+    flex: none;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-weight: 600;
+    font-size: 20px;
+    background: linear-gradient(135deg, #a78bfa, #6366f1);
+  }
+  .meta .small { font-size: 13px; color: var(--muted); }
+  .meta .name { font-size: 17px; font-weight: 600; }
+  .round {
+    width: 48px; height: 48px;
+    flex: none;
+    border: none;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    cursor: pointer;
+    transition: scale 0.2s var(--spring), filter 0.2s;
+  }
+  .round:hover { filter: brightness(1.1); }
+  .round:active { scale: 0.88; }
+  .round:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .round .icon { width: 22px; height: 22px; }
+  .decline { background: var(--red); }
+  .decline .icon { rotate: 135deg; }
+  .accept { background: #22c55e; animation: ringPulse 1.4s ease-out infinite; }
+  @keyframes ringPulse {
+    0%   { box-shadow: 0 0 0 0 rgba(34,197,94,0.6); }
+    100% { box-shadow: 0 0 0 12px rgba(34,197,94,0); }
+  }
+
+  /* Small coloured labels */
+  .tag { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+  .tag--green  { color: var(--green); }
+  .tag--orange { color: var(--orange); }
+  .tag--blue   { color: var(--blue); }
+  .big-num { font-size: 18px; }
+
+  /* Upload ring */
+  .ring { width: 22px; height: 22px; rotate: -90deg; }
+  .ring circle { fill: none; stroke-width: 3; }
+  .ring .bg { stroke: rgba(96,165,250,0.25); }
+  .ring .fg { stroke: var(--blue); stroke-linecap: round; stroke-dasharray: 50.27; stroke-dashoffset: 50.27; transition: stroke-dashoffset 0.12s linear; }
+
+  /* Upload done */
+  .pane--done { gap: 12px; padding: 0 16px; }
+  .check { width: 34px; height: 34px; flex: none; }
+  .check circle { fill: rgba(52,211,153,0.18); }
+  .check path {
+    fill: none;
+    stroke: var(--green);
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 16;
+    stroke-dashoffset: 16;
+  }
+  .pane--done.show .check path { animation: draw 0.4s 0.35s ease-out forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .done-title { font-size: 15px; font-weight: 600; }
+  .done-sub { font-size: 12px; color: var(--muted); }
+
+  /* Timer finished */
+  .timer-done .tag--orange { animation: blinkText 0.8s steps(1) infinite; }
+  @keyframes blinkText { 50% { opacity: 0.3; } }
+
+  /* Silent switch */
+  .bell .slash { opacity: 0; transition: opacity 0.2s; }
+  .silent-on .bell .slash { opacity: 1; }
+  .pane--silent.show .bell { animation: wiggle 0.6s ease-in-out; transform-origin: 50% 10%; }
+  @keyframes wiggle {
+    0%, 100% { rotate: 0deg; }
+    20% { rotate: -22deg; }
+    40% { rotate: 18deg; }
+    60% { rotate: -12deg; }
+    80% { rotate: 6deg; }
+  }
+
+  /* ---------- CONTROLS UNDER THE PHONE ---------- */
+  .panel {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    max-width: 440px;
+  }
+  .chip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 10px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.05);
+    color: rgba(255,255,255,0.85);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s, scale 0.2s var(--spring);
+  }
+  .chip .icon { width: 16px; height: 16px; }
+  .chip:hover { background: rgba(255,255,255,0.1); }
+  .chip:active { scale: 0.95; }
+  .chip:focus-visible { outline: 2px solid rgba(255,255,255,0.6); outline-offset: 2px; }
+  .chip.active { background: #fff; color: #000; border-color: #fff; }
+
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      transition-delay: 0s !important;
+    }
+  }
+</style>
+</head>
+<body>
+
+<!-- Icon sprites -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-phone" viewBox="0 0 24 24"><path class="icon-fill" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path class="icon-fill" d="M6 5h2.2v14H6zM20 5.5v13a.6.6 0 0 1-.92.5L9.5 12.5a.6.6 0 0 1 0-1L19.08 5a.6.6 0 0 1 .92.5z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path class="icon-fill" d="M15.8 5H18v14h-2.2zM4 5.5v13a.6.6 0 0 0 .92.5l9.58-6.5a.6.6 0 0 0 0-1L4.92 5a.6.6 0 0 0-.92.5z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path class="icon-fill" d="M7 4.8v14.4a.8.8 0 0 0 1.2.7l12-7.2a.8.8 0 0 0 0-1.4l-12-7.2A.8.8 0 0 0 7 4.8z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect class="icon-fill" x="5.5" y="4" width="4.5" height="16" rx="1.2"/><rect class="icon-fill" x="14" y="4" width="4.5" height="16" rx="1.2"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle class="icon-line" cx="12" cy="13.5" r="7.5"/><path class="icon-line" d="M12 9.5v4l2.5 2M9.5 2.5h5"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path class="icon-line" d="M12 17V9.5m-3.2 3L12 9.3l3.2 3.2"/><path class="icon-line" d="M7 19a4.5 4.5 0 1 1 .9-8.9A6 6 0 0 1 19 11.5a3.5 3.5 0 0 1-.8 7.5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path class="icon-line" d="M18 16.5H6l1.5-2.2V10a4.5 4.5 0 0 1 9 0v4.3z"/><path class="icon-line" d="M10 19.5a2 2 0 0 0 4 0"/><path class="icon-line slash" d="M4 3.5l16 17"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path class="icon-line" d="M9 18V5.5l11-2V16"/><circle class="icon-line" cx="6.5" cy="18" r="2.5"/><circle class="icon-line" cx="17.5" cy="16" r="2.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path class="icon-line" d="M6 6l12 12M18 6L6 18"/></symbol>
+</svg>
+
+<div class="phone" id="phone">
+  <div class="screen" id="screen">
+
+    <div class="status">
+      <span id="statusTime">9:41</span>
+      <span class="status-right">
+        <span class="signal"><i></i><i></i><i></i><i></i></span>
+        <span class="battery"></span>
+      </span>
+    </div>
+
+    <div class="lock">
+      <div class="lock-date" id="lockDate">Wednesday, 16 December</div>
+      <div class="lock-time" id="lockTime">9:41</div>
+    </div>
+
+    <p class="hint">Tap a button below · tap the music pill to expand</p>
+
+    <!-- THE ISLAND -->
+    <div class="island" id="island" data-state="idle" tabindex="0" aria-label="Notification island">
+
+      <!-- Music: compact -->
+      <div class="pane pane--compact" data-pane="music">
+        <div class="art art--sm"></div>
+        <div class="bars"><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+
+      <!-- Music: expanded player -->
+      <div class="pane pane--player" data-pane="player">
+        <div class="player-top">
+          <div class="art art--lg"></div>
+          <div class="meta">
+            <span class="song">Midnight Drive</span>
+            <span class="artist">Neon Coast</span>
+          </div>
+          <div class="bars"><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div class="progress">
+          <span class="mono" id="elapsed">0:00</span>
+          <div class="track"><div class="fill" id="fill"></div></div>
+          <span class="mono" id="remain">-3:24</span>
+        </div>
+        <div class="controls">
+          <button class="ctrl" id="prevBtn" aria-label="Previous"><svg class="icon"><use href="#i-prev"/></svg></button>
+          <button class="ctrl ctrl--main" id="playBtn" aria-label="Pause"><svg class="icon"><use href="#i-pause" id="playIcon"/></svg></button>
+          <button class="ctrl" id="nextBtn" aria-label="Next"><svg class="icon"><use href="#i-next"/></svg></button>
+        </div>
+      </div>
+
+      <!-- Incoming call -->
+      <div class="pane pane--call" data-pane="call">
+        <div class="avatar">M</div>
+        <div class="meta">
+          <span class="small">mobile</span>
+          <span class="name">Mom</span>
+        </div>
+        <button class="round decline" id="declineBtn" aria-label="Decline call"><svg class="icon"><use href="#i-phone"/></svg></button>
+        <button class="round accept" id="acceptBtn" aria-label="Accept call"><svg class="icon"><use href="#i-phone"/></svg></button>
+      </div>
+
+      <!-- On a call -->
+      <div class="pane pane--compact" data-pane="oncall">
+        <span class="tag tag--green"><svg class="icon"><use href="#i-phone"/></svg><span class="mono" id="callTime">0:00</span></span>
+        <div class="bars bars--green"><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+
+      <!-- Timer -->
+      <div class="pane pane--compact" data-pane="timer" id="timerPane">
+        <span class="tag tag--orange"><svg class="icon"><use href="#i-timer"/></svg></span>
+        <span class="tag tag--orange mono big-num" id="timerText">5:00</span>
+      </div>
+
+      <!-- Upload in progress -->
+      <div class="pane pane--compact" data-pane="upload">
+        <span class="tag tag--blue"><svg class="icon"><use href="#i-upload"/></svg><span id="uploadPct" class="mono">0%</span></span>
+        <svg class="ring" viewBox="0 0 22 22"><circle class="bg" cx="11" cy="11" r="8"/><circle class="fg" id="ringFg" cx="11" cy="11" r="8"/></svg>
+      </div>
+
+      <!-- Upload done -->
+      <div class="pane pane--done" data-pane="done">
+        <svg class="check" viewBox="0 0 34 34"><circle cx="17" cy="17" r="17"/><path d="M11 17.5l4 4 8-8.5"/></svg>
+        <div class="meta">
+          <span class="done-title">Upload complete</span>
+          <span class="done-sub">design-final.fig · 24 MB</span>
+        </div>
+      </div>
+
+      <!-- Silent switch -->
+      <div class="pane pane--compact" data-pane="silent" id="silentPane">
+        <span class="tag tag--orange"><svg class="icon bell"><use href="#i-bell"/></svg></span>
+        <span class="tag" id="silentText">Silent</span>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="panel" id="panel">
+  <button class="chip" data-go="music"><svg class="icon"><use href="#i-music"/></svg>Music</button>
+  <button class="chip" data-go="call"><svg class="icon"><use href="#i-phone"/></svg>Call</button>
+  <button class="chip" data-go="timer"><svg class="icon"><use href="#i-timer"/></svg>Timer</button>
+  <button class="chip" data-go="upload"><svg class="icon"><use href="#i-upload"/></svg>Upload</button>
+  <button class="chip" data-go="silent"><svg class="icon"><use href="#i-bell"/></svg>Silent</button>
+  <button class="chip" data-go="idle"><svg class="icon"><use href="#i-x"/></svg>Dismiss</button>
+</div>
+
+<p class="sr-only" id="live" aria-live="polite"></p>
+
+<script>
+  /* ================= SETTINGS ================= */
+  // Size of the island in every state: width, height, corner radius
+  const SIZES = {
+    idle:   { w: 126, h: 37,  r: 19 },
+    music:  { w: 250, h: 37,  r: 19 },
+    player: { w: 370, h: 188, r: 46 },
+    call:   { w: 370, h: 76,  r: 38 },
+    oncall: { w: 250, h: 37,  r: 19 },
+    timer:  { w: 250, h: 37,  r: 19 },
+    upload: { w: 250, h: 37,  r: 19 },
+    done:   { w: 300, h: 60,  r: 30 },
+    silent: { w: 220, h: 37,  r: 19 },
+  };
+  const STIFFNESS = 420;     // higher = snappier
+  const DAMPING   = 26;      // lower = more wobble
+  const SONG_LENGTH = 204;   // seconds
+  const TIMER_SECONDS = 300;
+
+  const MESSAGES = {
+    idle: 'Island closed',
+    music: 'Now playing Midnight Drive by Neon Coast',
+    player: 'Music player expanded',
+    call: 'Incoming call from Mom',
+    oncall: 'Call connected',
+    timer: 'Timer started, 5 minutes',
+    upload: 'Uploading design-final.fig',
+    done: 'Upload complete',
+  };
+
+  /* ================= ELEMENTS ================= */
+  const $ = id => document.getElementById(id);
+  const island = $('island');
+  const screen = $('screen');
+  const panes = {};
+  document.querySelectorAll('.pane').forEach(p => {
+    const size = SIZES[p.dataset.pane];
+    p.style.width = size.w + 'px';
+    p.style.height = size.h + 'px';
+    panes[p.dataset.pane] = p;
+  });
+
+  /* ================= SPRING ================= */
+  // One spring per value. Each frame: force pulls toward the target, damping slows it down.
+  const makeSpring = v => ({ x: v, v: 0, target: v });
+  const springs = { w: makeSpring(126), h: makeSpring(37), r: makeSpring(19) };
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function stepSpring(s, dt) {
+    const force = -STIFFNESS * (s.x - s.target) - DAMPING * s.v;
+    s.v += force * dt;
+    s.x += s.v * dt;
+  }
+
+  function paint() {
+    island.style.width = springs.w.x + 'px';
+    island.style.height = springs.h.x + 'px';
+    island.style.borderRadius = Math.max(0, springs.r.x) + 'px';
+  }
+
+  let rafId = null, lastTime = null;
+  function animate(now) {
+    const dt = Math.min(0.05, lastTime === null ? 0 : (now - lastTime) / 1000);
+    lastTime = now;
+
+    // Small fixed sub-steps keep the spring stable at any frame rate
+    const steps = Math.ceil(dt / (1 / 240));
+    for (let i = 0; i < steps; i++) {
+      Object.values(springs).forEach(s => stepSpring(s, dt / steps));
+    }
+    paint();
+
+    const settled = Object.values(springs).every(s => Math.abs(s.x - s.target) < 0.05 && Math.abs(s.v) < 0.05);
+    if (settled) {
+      Object.values(springs).forEach(s => { s.x = s.target; s.v = 0; });
+      paint();
+      rafId = null;
+      lastTime = null;
+      return;
+    }
+    rafId = requestAnimationFrame(animate);
+  }
+
+  /* ================= STATE ================= */
+  let state = 'idle';
+  let autoClose = null;
+
+  function setState(next) {
+    clearTimeout(autoClose);
+    if (next === state && next !== 'silent') return;
+
+    panes[state]?.classList.remove('show');
+    // Re-adding "show" restarts the pane's CSS animations (used by the silent bell)
+    if (next === state) void panes[next].offsetWidth;
+    state = next;
+    panes[state]?.classList.add('show');
+
+    const size = SIZES[state];
+    springs.w.target = size.w;
+    springs.h.target = size.h;
+    springs.r.target = size.r;
+
+    island.dataset.state = state;
+    island.classList.toggle('big', size.h > 37);
+    screen.classList.toggle('dim', size.h > 70);
+    screen.classList.toggle('covered', size.w > SIZES.idle.w);
+    onEnter[state]?.();
+
+    document.querySelectorAll('.chip').forEach(chip => {
+      const group = { player: 'music', oncall: 'call', done: 'upload' }[state] || state;
+      chip.classList.toggle('active', chip.dataset.go === group && state !== 'idle');
+    });
+
+    if (MESSAGES[state]) $('live').textContent = MESSAGES[state];
+
+    if (reduceMotion) {
+      Object.values(springs).forEach(s => { s.x = s.target; s.v = 0; });
+      paint();
+    } else if (!rafId) {
+      rafId = requestAnimationFrame(animate);
+    }
+  }
+
+  /* ================= WHAT EACH STATE DOES ================= */
+  let playing = true, songPos = 42;
+  let callStart = 0, timerEnd = 0, uploadStart = 0, silentOn = false;
+
+  const onEnter = {
+    call()   { autoClose = setTimeout(() => setState('idle'), 10000); },   // missed call
+    oncall() { callStart = performance.now(); },
+    timer()  { if (!timerEnd || timerEnd < performance.now()) timerEnd = performance.now() + TIMER_SECONDS * 1000; },
+    upload() { uploadStart = performance.now(); },
+    done()   { autoClose = setTimeout(() => setState('idle'), 2800); },
+    silent() {
+      silentOn = !silentOn;
+      panes.silent.classList.toggle('silent-on', silentOn);
+      $('silentText').textContent = silentOn ? 'Silent' : 'Ring';
+      $('silentText').style.color = silentOn ? 'var(--orange)' : '#fff';
+      $('live').textContent = silentOn ? 'Silent mode on' : 'Ring mode on';
+      autoClose = setTimeout(() => setState('idle'), 2000);
+    },
+  };
+
+  const fmt = sec => {
+    sec = Math.max(0, Math.floor(sec));
+    return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  };
+
+  // One clock for everything that counts
+  let lastTick = performance.now();
+  setInterval(() => {
+    const now = performance.now();
+    const dt = (now - lastTick) / 1000;
+    lastTick = now;
+
+    if (playing) songPos = (songPos + dt) % SONG_LENGTH;
+    $('elapsed').textContent = fmt(songPos);
+    $('remain').textContent = '-' + fmt(SONG_LENGTH - songPos);
+    $('fill').style.width = (songPos / SONG_LENGTH * 100) + '%';
+
+    if (state === 'oncall') $('callTime').textContent = fmt((now - callStart) / 1000);
+
+    if (timerEnd) {
+      const left = Math.ceil((timerEnd - now) / 1000);
+      $('timerText').textContent = fmt(left);
+      panes.timer.classList.toggle('timer-done', left <= 0);
+    }
+
+    if (state === 'upload') {
+      const p = Math.min(1, (now - uploadStart) / 3200);
+      $('ringFg').style.strokeDashoffset = 50.27 * (1 - p);
+      $('uploadPct').textContent = Math.round(p * 100) + '%';
+      if (p >= 1) setState('done');
+    }
+
+    // Keep the phone clock real
+    const d = new Date();
+    const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M/i, '');
+    $('statusTime').textContent = time;
+    $('lockTime').textContent = time;
+    $('lockDate').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  }, 100);
+
+  /* ================= INPUT ================= */
+  document.querySelectorAll('.chip').forEach(chip =>
+    chip.addEventListener('click', () => setState(chip.dataset.go)));
+
+  // Tap the music pill to expand, tap again to shrink
+  function toggleIsland(e) {
+    if (e.target.closest('button')) return;
+    if (state === 'music') setState('player');
+    else if (state === 'player') setState('music');
+  }
+  island.addEventListener('click', toggleIsland);
+  island.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleIsland(e); }
+    if (e.key === 'Escape') setState(state === 'player' ? 'music' : 'idle');
+  });
+
+  // Tap outside the expanded player to shrink it
+  screen.addEventListener('click', e => {
+    if (state === 'player' && !island.contains(e.target)) setState('music');
+  });
+
+  $('playBtn').addEventListener('click', () => {
+    playing = !playing;
+    island.classList.toggle('paused', !playing);
+    $('playIcon').setAttribute('href', playing ? '#i-pause' : '#i-play');
+    $('playBtn').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+  });
+  $('prevBtn').addEventListener('click', () => { songPos = 0; });
+  $('nextBtn').addEventListener('click', () => { songPos = 0; });
+
+  $('acceptBtn').addEventListener('click', () => setState('oncall'));
+  $('declineBtn').addEventListener('click', () => setState('idle'));
+
+  /* ================= FIT THE PHONE ON SCREEN ================= */
+  const phone = $('phone');
+  function fit() {
+    const panelH = $('panel').offsetHeight + 24 + 40;
+    const scale = Math.min(1, (innerHeight - panelH) / 868, (innerWidth - 24) / 414);
+    phone.style.zoom = Math.max(0.45, scale);
+  }
+  addEventListener('resize', fit);
+  fit();
+
+  // Start with music playing so there is something to see
+  setTimeout(() => setState('music'), 600);
+</script>
+</body>
+</html>
