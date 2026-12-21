@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Holographic 3D Card</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Mono:wght@400;700&family=Caveat:wght@600&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root { --glow: #8b5cf6; }
+  body[data-finish="gold"]     { --glow: #f59e0b; }
+  body[data-finish="obsidian"] { --glow: #38bdf8; }
+
+  body {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 40px;
+    padding: 24px 16px;
+    background: #09090d;
+    font-family: 'Inter', system-ui, sans-serif;
+    color: #fff;
+    overflow-x: hidden;
+  }
+
+  /* Coloured light behind the card */
+  .halo {
+    position: fixed;
+    left: 50%; top: 45%;
+    width: 700px; height: 700px;
+    translate: -50% -50%;
+    background: radial-gradient(circle, color-mix(in oklab, var(--glow) 35%, transparent), transparent 60%);
+    filter: blur(40px);
+    opacity: 0.55;
+    pointer-events: none;
+    transition: background 0.8s;
+  }
+
+  /* ---------- SCENE ---------- */
+  .stage {
+    position: relative;
+    width: min(400px, 88vw);
+    aspect-ratio: 1.586;          /* real card ratio */
+    perspective: 1000px;
+  }
+
+  .shadow {
+    position: absolute;
+    left: 8%; right: 8%;
+    bottom: -14%;
+    height: 22%;
+    border-radius: 50%;
+    background: rgba(0,0,0,0.75);
+    filter: blur(22px);
+    translate: var(--sx, 0px) 0;
+    scale: var(--ss, 1);
+  }
+
+  .card {
+    --rx: 0deg;  --ry: 0deg;  --flip: 0deg;   /* rotation */
+    --mx: 50%;   --my: 50%;                   /* light position on the card */
+    --hyp: 0;                                 /* 0 = light in the middle, 1 = at the edge */
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+    transform: rotateX(var(--rx)) rotateY(calc(var(--ry) + var(--flip)));
+    cursor: pointer;
+    touch-action: none;
+    container-type: inline-size;
+    -webkit-tap-highlight-color: transparent;
+    border-radius: 4.5cqw;
+  }
+  .card:focus-visible { outline: none; }
+  .card:focus-visible .face { box-shadow: 0 0 0 3px rgba(255,255,255,0.7); }
+
+  /* ---------- FINISHES ---------- */
+  .card[data-finish="holo"] {
+    --base: linear-gradient(135deg, #eef1f6 0%, #c3cad6 40%, #e9ecf2 70%, #b6bfcd 100%);
+    --ink: #1c2130;
+    --ink-soft: rgba(28,33,48,0.55);
+    --foil: repeating-linear-gradient(115deg,
+      hsl(0 100% 72%) 0%, hsl(45 100% 66%) 7%, hsl(110 85% 66%) 14%,
+      hsl(185 100% 66%) 21%, hsl(240 100% 74%) 28%, hsl(295 100% 74%) 35%, hsl(0 100% 72%) 42%);
+    --foil-blend: hard-light;
+    --foil-min: 0.35;
+    --foil-gain: 0.45;
+  }
+  .card[data-finish="gold"] {
+    --base: linear-gradient(135deg, #f8e7ad 0%, #d4ac52 35%, #f3dc94 60%, #b8862b 100%);
+    --ink: #3a2906;
+    --ink-soft: rgba(58,41,6,0.55);
+    --foil: repeating-linear-gradient(115deg,
+      #fff7dc 0%, #e3b94f 8%, #ffffff 14%, #c28f26 22%, #fff3c4 30%, #fff7dc 36%);
+    --foil-blend: overlay;
+    --foil-min: 0.35;
+    --foil-gain: 0.5;
+  }
+  .card[data-finish="obsidian"] {
+    --base: linear-gradient(135deg, #22232c 0%, #0c0c11 55%, #262833 100%);
+    --ink: #e8eaf0;
+    --ink-soft: rgba(232,234,240,0.5);
+    --foil: repeating-linear-gradient(115deg,
+      hsl(200 100% 60%) 0%, hsl(260 100% 66%) 8%, hsl(320 100% 64%) 16%,
+      hsl(30 100% 60%) 24%, hsl(160 100% 50%) 32%, hsl(200 100% 60%) 40%);
+    --foil-blend: screen;
+    --foil-min: 0.05;
+    --foil-gain: 0.2;
+  }
+
+  /* ---------- FACES ---------- */
+  .face {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    isolation: isolate;                       /* blend layers mix only with this face */
+    background: var(--base);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.25);
+    transition: box-shadow 0.2s;
+  }
+  .back { transform: rotateY(180deg); }
+
+  /* Rainbow foil that slides as the light moves */
+  .foil {
+    position: absolute;
+    inset: 0;
+    background-image: var(--foil);
+    background-size: 400% 400%;
+    background-position: var(--mx) var(--my);
+    mix-blend-mode: var(--foil-blend);
+    opacity: calc(var(--foil-min) + var(--hyp) * var(--foil-gain));
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  /* Glitter: SVG noise, shifted a little against the foil */
+  .sparkle {
+    position: absolute;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.2' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 9 -4.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-position: calc(var(--mx) * -0.4) calc(var(--my) * -0.4);
+    mix-blend-mode: overlay;
+    opacity: calc(0.25 + var(--hyp) * 0.6);
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  /* Soft spot of light where the "lamp" hits the card */
+  .glare {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(farthest-corner circle at var(--mx) var(--my),
+      rgba(255,255,255,0.8) 0%, rgba(255,255,255,0.3) 22%, rgba(0,0,0,0.25) 80%);
+    mix-blend-mode: soft-light;
+    opacity: calc(0.45 + var(--hyp) * 0.45);
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  /* ---------- FRONT CONTENT ---------- */
+  .content {
+    position: absolute;
+    inset: 0;
+    padding: 6.5cqw 7cqw;
+    display: flex;
+    flex-direction: column;
+    z-index: 1;
+  }
+
+  /* Embossed look: a light edge under the text and a dark one above */
+  .emboss {
+    text-shadow: 0 0.25cqw 0 rgba(255,255,255,0.35), 0 -0.2cqw 0 rgba(0,0,0,0.25);
+  }
+  .card[data-finish="obsidian"] .emboss {
+    text-shadow: 0 0.25cqw 0 rgba(0,0,0,0.6), 0 -0.2cqw 0 rgba(255,255,255,0.15);
+  }
+
+  .top { display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: flex; align-items: center; gap: 2.2cqw; font-weight: 700; font-size: 4.4cqw; letter-spacing: 0.9cqw; }
+  .brand svg { width: 6.5cqw; height: 6.5cqw; fill: currentColor; }
+  .tier {
+    font-size: 2.6cqw;
+    font-weight: 600;
+    letter-spacing: 0.6cqw;
+    padding: 1cqw 2.4cqw;
+    border: 0.3cqw solid var(--ink-soft);
+    border-radius: 99px;
+  }
+
+  .mid { display: flex; align-items: center; gap: 3.5cqw; margin-top: 9cqw; }
+  .chip {
+    width: 12cqw; height: 9cqw;
+    border-radius: 1.8cqw;
+    background:
+      linear-gradient(90deg, transparent 32%, rgba(0,0,0,0.25) 32% 34%, transparent 34% 66%, rgba(0,0,0,0.25) 66% 68%, transparent 68%),
+      linear-gradient(0deg, transparent 47%, rgba(0,0,0,0.25) 47% 53%, transparent 53%),
+      linear-gradient(135deg, #e9c766 0%, #fbe7a1 40%, #caa13f 70%, #f1d27a 100%);
+    box-shadow: inset 0 0 0 0.25cqw rgba(0,0,0,0.2);
+  }
+  .wave { width: 6cqw; height: 6cqw; fill: none; stroke: var(--ink-soft); stroke-width: 2; stroke-linecap: round; }
+
+  .number {
+    margin-top: auto;
+    font-family: 'Space Mono', monospace;
+    font-size: 5.2cqw;
+    letter-spacing: 0.8cqw;
+  }
+
+  .bottom { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 3cqw; }
+  .label { display: block; font-size: 2.3cqw; letter-spacing: 0.4cqw; text-transform: uppercase; color: var(--ink-soft); margin-bottom: 0.8cqw; }
+  .value { font-size: 3.6cqw; font-weight: 600; letter-spacing: 0.4cqw; text-transform: uppercase; }
+  .right { text-align: right; }
+
+  /* ---------- BACK CONTENT ---------- */
+  /* Stripe and QR sit above the foil so they stay black and scannable */
+  .stripe {
+    position: absolute; left: 0; right: 0; top: 9cqw; height: 13cqw;
+    background: linear-gradient(180deg, #0c0c0c, #262626 50%, #0c0c0c);
+    z-index: 5;
+  }
+
+  .back-body {
+    position: absolute;
+    inset: 28cqw 7cqw 6cqw;
+    display: flex;
+    gap: 5cqw;
+  }
+  .sign-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .signature {
+    height: 10cqw;
+    display: flex;
+    align-items: center;
+    padding: 0 3cqw;
+    border-radius: 1.2cqw;
+    background: repeating-linear-gradient(-45deg, #f4f1e8 0 1.2cqw, #e8e3d4 1.2cqw 2.4cqw);
+    color: #1c2130;
+    font-family: 'Caveat', cursive;
+    font-size: 6cqw;
+  }
+  .fine {
+    margin-top: auto;
+    font-size: 2.2cqw;
+    line-height: 1.45;
+    color: var(--ink-soft);
+  }
+  .qr {
+    width: 26cqw; height: 26cqw;
+    flex: none;
+    padding: 1.6cqw;
+    border-radius: 2cqw;
+    background: #fff;
+    position: relative;
+    z-index: 5;
+  }
+  .qr svg { width: 100%; height: 100%; display: block; }
+
+  /* ---------- CONTROLS ---------- */
+  .controls { display: flex; flex-direction: column; align-items: center; gap: 14px; position: relative; }
+  .finishes { display: flex; gap: 8px; }
+  .chip-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.05);
+    color: rgba(255,255,255,0.85);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s, scale 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .chip-btn:hover { background: rgba(255,255,255,0.1); }
+  .chip-btn:active { scale: 0.95; }
+  .chip-btn:focus-visible { outline: 2px solid rgba(255,255,255,0.7); outline-offset: 2px; }
+  .chip-btn[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; }
+  .dot--holo { background: conic-gradient(#ff7a7a, #ffe066, #7dff9a, #6ee7ff, #a78bfa, #ff7a7a); }
+  .dot--gold { background: linear-gradient(135deg, #f8e7ad, #c9982f); }
+  .dot--obsidian { background: linear-gradient(135deg, #3a3b46, #0c0c11); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.3); }
+
+  .hint { font-size: 13px; color: rgba(255,255,255,0.45); text-align: center; }
+  .tilt-btn { display: none; }
+  .tilt-btn.show { display: flex; }
+
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body data-finish="holo">
+
+<div class="halo"></div>
+
+<div class="stage" id="stage">
+  <div class="shadow" id="shadow"></div>
+
+  <div class="card" id="card" data-finish="holo" role="button" tabindex="0" aria-pressed="false"
+       aria-label="Aurora membership card. Press to flip.">
+
+    <!-- FRONT -->
+    <div class="face front">
+      <div class="content">
+        <div class="top">
+          <div class="brand emboss">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5l2.6 7.9 7.9 2.6-7.9 2.6-2.6 7.9-2.6-7.9L1.5 12l7.9-2.6z"/></svg>
+            AURORA
+          </div>
+          <span class="tier emboss">MEMBER</span>
+        </div>
+
+        <div class="mid">
+          <div class="chip"></div>
+          <svg class="wave" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 7.5a6.5 6.5 0 0 1 0 9M12 5a10 10 0 0 1 0 14M16 2.5a13.5 13.5 0 0 1 0 19"/>
+          </svg>
+        </div>
+
+        <div class="number emboss">0482 1937 2048</div>
+
+        <div class="bottom">
+          <div>
+            <span class="label">Card holder</span>
+            <span class="value emboss">Aduok Code</span>
+          </div>
+          <div class="right">
+            <span class="label">Tier · Since</span>
+            <span class="value emboss">Platinum · 2024</span>
+          </div>
+        </div>
+      </div>
+      <div class="foil"></div>
+      <div class="sparkle"></div>
+      <div class="glare"></div>
+    </div>
+
+    <!-- BACK -->
+    <div class="face back">
+      <div class="stripe"></div>
+      <div class="back-body">
+        <div class="sign-col">
+          <span class="label">Authorised signature</span>
+          <div class="signature">Aduok Code</div>
+          <p class="fine">Scan the code at any Aurora lounge. This card stays the property of Aurora Club. If found, please return it to any member desk.</p>
+        </div>
+        <div class="qr"><svg id="qr" viewBox="0 0 25 25" shape-rendering="crispEdges" aria-hidden="true"></svg></div>
+      </div>
+      <div class="foil"></div>
+      <div class="sparkle"></div>
+      <div class="glare"></div>
+    </div>
+  </div>
+</div>
+
+<div class="controls">
+  <div class="finishes" role="group" aria-label="Card finish">
+    <button class="chip-btn" data-finish="holo" aria-pressed="true"><span class="dot dot--holo"></span>Holo</button>
+    <button class="chip-btn" data-finish="gold" aria-pressed="false"><span class="dot dot--gold"></span>Gold</button>
+    <button class="chip-btn" data-finish="obsidian" aria-pressed="false"><span class="dot dot--obsidian"></span>Obsidian</button>
+  </div>
+  <button class="chip-btn tilt-btn" id="tiltBtn">Enable phone tilt</button>
+  <p class="hint" id="hint">Move your cursor over the card · click to flip</p>
+</div>
+
+<p class="sr-only" id="live" aria-live="polite"></p>
+
+<script>
+  /* ================= SETTINGS ================= */
+  const MAX_TILT  = 16;      // degrees the card leans at the edges
+  const IDLE_AFTER = 2500;   // ms without input before the card sways by itself
+  const TILT_SPRING = { k: 170, d: 18 };   // soft and smooth
+  const FLIP_SPRING = { k: 260, d: 20 };   // a little bounce on the flip
+
+  const $ = id => document.getElementById(id);
+  const card = $('card'), stage = $('stage'), shadow = $('shadow');
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ================= SPRINGS ================= */
+  const spring = (v, cfg) => ({ x: v, v: 0, t: v, ...cfg });
+  const S = {
+    rx: spring(0, TILT_SPRING),
+    ry: spring(0, TILT_SPRING),
+    mx: spring(50, TILT_SPRING),
+    my: spring(50, TILT_SPRING),
+    flip: spring(0, FLIP_SPRING),
+  };
+
+  function step(s, dt) {
+    const force = -s.k * (s.x - s.t) - s.d * s.v;
+    s.v += force * dt;
+    s.x += s.v * dt;
+  }
+
+  // px, py: where the light is, from 0 to 1 across the card
+  function aim(px, py) {
+    px = Math.min(1, Math.max(0, px));
+    py = Math.min(1, Math.max(0, py));
+    S.ry.t = (px - 0.5) * 2 * MAX_TILT;
+    S.rx.t = -(py - 0.5) * 2 * MAX_TILT;
+    S.mx.t = px * 100;
+    S.my.t = py * 100;
+  }
+
+  /* ================= LOOP ================= */
+  let lastInput = -Infinity, last = null;
+
+  function frame(now) {
+    const dt = Math.min(0.05, last === null ? 0 : (now - last) / 1000);
+    last = now;
+
+    // Nobody touching it: drift the light around in a slow figure-eight
+    if (now - lastInput > IDLE_AFTER && !reduceMotion) {
+      const t = now / 1000;
+      aim(0.5 + Math.sin(t * 0.7) * 0.35, 0.5 + Math.sin(t * 1.1 + 1) * 0.3);
+    }
+
+    const steps = Math.ceil(dt / (1 / 240));
+    for (let i = 0; i < steps; i++) Object.values(S).forEach(s => step(s, dt / steps));
+    if (reduceMotion) Object.values(S).forEach(s => { s.x = s.t; s.v = 0; });
+
+    // The back face is mirrored, so mirror the light for it too
+    const flipped = Math.cos(S.flip.x * Math.PI / 180) < 0;
+    const mx = flipped ? 100 - S.mx.x : S.mx.x;
+    const hyp = Math.min(1, Math.hypot(S.mx.x - 50, S.my.x - 50) / 50);
+
+    card.style.setProperty('--rx', S.rx.x.toFixed(2) + 'deg');
+    card.style.setProperty('--ry', S.ry.x.toFixed(2) + 'deg');
+    card.style.setProperty('--flip', S.flip.x.toFixed(2) + 'deg');
+    card.style.setProperty('--mx', mx.toFixed(2) + '%');
+    card.style.setProperty('--my', S.my.x.toFixed(2) + '%');
+    card.style.setProperty('--hyp', hyp.toFixed(3));
+
+    // Shadow slides away from the tilt and shrinks a little mid-flip
+    shadow.style.setProperty('--sx', (-S.ry.x * 1.2).toFixed(1) + 'px');
+    shadow.style.setProperty('--ss', (0.85 + 0.15 * Math.abs(Math.cos(S.flip.x * Math.PI / 180))).toFixed(3));
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  /* ================= MOUSE ================= */
+  addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse') return;
+    const r = stage.getBoundingClientRect();
+    // Follow the cursor anywhere nearby, not only on the card
+    const px = (e.clientX - r.left) / r.width;
+    const py = (e.clientY - r.top) / r.height;
+    if (px < -0.6 || px > 1.6 || py < -0.8 || py > 1.8) return;
+    aim(px, py);
+    lastInput = performance.now();
+  });
+
+  /* ================= TOUCH DRAG ================= */
+  let drag = null, dragged = false;
+  card.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return;
+    drag = { x: e.clientX, y: e.clientY };
+    dragged = false;
+    card.setPointerCapture(e.pointerId);
+  });
+  card.addEventListener('pointermove', e => {
+    if (!drag) return;
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 8) dragged = true;
+    const r = stage.getBoundingClientRect();
+    aim((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+    lastInput = performance.now();
+  });
+  card.addEventListener('pointerup', () => { drag = null; });
+  card.addEventListener('pointercancel', () => { drag = null; });
+
+  /* ================= FLIP ================= */
+  function flip() {
+    const toBack = S.flip.t === 0;
+    S.flip.t = toBack ? 180 : 0;
+    card.setAttribute('aria-pressed', String(toBack));
+    $('live').textContent = toBack ? 'Showing the back of the card' : 'Showing the front of the card';
+  }
+  card.addEventListener('click', () => {
+    if (dragged) { dragged = false; return; }   // a drag is not a tap
+    flip();
+  });
+  card.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); }
+    // Arrow keys tilt the card for keyboard users
+    const nudge = { ArrowLeft: [-0.25, 0], ArrowRight: [0.25, 0], ArrowUp: [0, -0.25], ArrowDown: [0, 0.25] }[e.key];
+    if (nudge) {
+      e.preventDefault();
+      aim(S.mx.t / 100 + nudge[0], S.my.t / 100 + nudge[1]);
+      lastInput = performance.now();
+    }
+  });
+
+  /* ================= PHONE TILT (GYROSCOPE) ================= */
+  let baseBeta = null;
+  function onOrient(e) {
+    if (e.gamma === null || e.beta === null) return;
+    if (baseBeta === null) baseBeta = e.beta;       // however the phone is held now = flat
+    aim(0.5 + e.gamma / 50, 0.5 + (e.beta - baseBeta) / 50);
+    lastInput = performance.now();
+  }
+
+  const isTouch = matchMedia('(pointer: coarse)').matches;
+  if (isTouch && 'DeviceOrientationEvent' in window) {
+    $('hint').textContent = 'Tilt your phone or drag the card · tap to flip';
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+      // iOS asks for permission, and only after a tap
+      $('tiltBtn').classList.add('show');
+      $('tiltBtn').addEventListener('click', async () => {
+        try {
+          if (await DeviceOrientationEvent.requestPermission() === 'granted') {
+            addEventListener('deviceorientation', onOrient);
+            $('tiltBtn').classList.remove('show');
+          }
+        } catch { /* permission refused: dragging still works */ }
+      });
+    } else {
+      addEventListener('deviceorientation', onOrient);
+    }
+  }
+
+  /* ================= FINISHES ================= */
+  document.querySelectorAll('.finishes .chip-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const finish = btn.dataset.finish;
+      card.dataset.finish = finish;
+      document.body.dataset.finish = finish;
+      document.querySelectorAll('.finishes .chip-btn').forEach(b =>
+        b.setAttribute('aria-pressed', String(b === btn)));
+      $('live').textContent = btn.textContent.trim() + ' finish';
+    });
+  });
+
+  /* ================= QR-STYLE PATTERN ================= */
+  // Decorative only: a fixed pseudo-random grid with the three corner squares
+  (function drawQR() {
+    const N = 25;
+    let seed = 2048, d = '';
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const inFinder = (x, y) => [[0, 0], [N - 7, 0], [0, N - 7]].some(([fx, fy]) => x >= fx - 1 && x < fx + 8 && y >= fy - 1 && y < fy + 8);
+    for (let y = 0; y < N; y++)
+      for (let x = 0; x < N; x++)
+        if (!inFinder(x, y) && rand() > 0.52) d += `M${x} ${y}h1v1h-1z`;
+    for (const [fx, fy] of [[0, 0], [N - 7, 0], [0, N - 7]]) {
+      d += `M${fx} ${fy}h7v7h-7zM${fx + 1} ${fy + 1}v5h5v-5z`;   // ring (even-odd hole)
+      d += `M${fx + 2} ${fy + 2}h3v3h-3z`;                       // centre
+    }
+    $('qr').innerHTML = `<path d="${d}" fill="#111" fill-rule="evenodd"/>`;
+  })();
+</script>
+</body>
+</html>
