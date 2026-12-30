@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Animated 3D Weather Cards</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:opsz,wght@9..40,200;9..40,300;9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
+<style>
+  /* ============================================================
+     Animated 3D weather cards
+     - every card has a live scene: sun rays, rain, lightning, snow
+     - hover tilts the card in 3D and the icon pops out of the frame
+     - the page glow changes colour to match the card you hover
+     Pure HTML / CSS / JS, no libraries, no images.
+     ============================================================ */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  @property --amb { syntax: "<color>"; inherits: true; initial-value: #6d4bd8; }
+
+  body {
+    min-height: 100vh;
+    display: grid; place-items: center;
+    background: #0f0f13;
+    color: #fff;
+    font-family: 'DM Sans', sans-serif;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    transition: --amb 1s ease;
+  }
+  /* ambient glow behind the cards, recoloured by JS on hover */
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(60% 50% at 50% 55%, color-mix(in srgb, var(--amb) 28%, transparent), transparent 70%),
+      radial-gradient(40% 40% at 15% 10%, rgba(168,85,247,.10), transparent 70%),
+      radial-gradient(40% 40% at 90% 90%, rgba(59,130,246,.10), transparent 70%);
+  }
+
+  main { padding: 90px 24px 70px; width: 100%; max-width: 1200px; }
+  h1 { text-align: center; font-weight: 300; font-size: clamp(26px, 4vw, 40px); letter-spacing: -.02em; }
+  h1 b { font-weight: 700; }
+  .sub { text-align: center; color: #9b9bab; font: 400 12px 'Space Mono', monospace; letter-spacing: .12em; text-transform: uppercase; margin: 10px 0 70px; }
+
+  .row { display: grid; grid-template-columns: repeat(4, 250px); justify-content: center; gap: 30px 28px; }
+
+  /* ---------- the card + 3D tilt ---------- */
+  .card {
+    --rx: 0deg; --ry: 0deg; --gx: 50%; --gy: 50%; --lift: 0;
+    position: relative; height: 380px; border-radius: 28px;
+    transform-style: preserve-3d;
+    transform: perspective(900px) rotateX(var(--rx)) rotateY(var(--ry)) translateZ(calc(var(--lift) * 20px));
+    transition: transform .6s cubic-bezier(.2,.8,.2,1);
+    cursor: pointer; outline: none;
+    animation: rise .9s cubic-bezier(.2,.8,.2,1) both;
+    animation-delay: calc(var(--n) * .12s);
+  }
+  .card.tracking { transition: transform .12s linear; }
+  .card:focus-visible .scene { outline: 2px solid #fff; outline-offset: 4px; }
+  @keyframes rise { from { opacity: 0; translate: 0 40px; } }
+
+  /* scene = the clipped background with all the weather particles */
+  .scene {
+    position: absolute; inset: 0; border-radius: inherit; overflow: hidden;
+    background: var(--sky);
+    box-shadow: 0 40px 60px -30px color-mix(in srgb, var(--tint) 70%, transparent), inset 0 0 0 1px rgba(255,255,255,.12);
+  }
+  /* glare that follows the cursor */
+  .scene::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 5;
+    background: radial-gradient(circle at var(--gx) var(--gy), rgba(255,255,255,.28), transparent 50%);
+    opacity: var(--lift); transition: opacity .4s;
+  }
+
+  /* ---------- big icon that pops out of the card ---------- */
+  .icon {
+    position: absolute; top: -46px; right: -30px; width: 150px; height: 130px;
+    transform: translateZ(calc(40px + var(--lift) * 50px)) scale(calc(1 + var(--lift) * .08));
+    transition: transform .6s cubic-bezier(.2,.8,.2,1);
+    filter: drop-shadow(0 18px 18px rgba(0,0,0,.35));
+    pointer-events: none;
+  }
+  .icon > * { position: absolute; }
+  .cloud { width: 120px; height: 72px; animation: bob 4s ease-in-out infinite; }
+  .cloud.back { width: 84px; height: 50px; animation-duration: 5s; animation-delay: -2s; opacity: .9; }
+  @keyframes bob { 50% { translate: 0 -7px; } }
+
+  /* sun */
+  .sun {
+    left: 22px; top: 6px; width: 86px; height: 86px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #fff6b0, #ffd23f 45%, #ff9f1c);
+    box-shadow: 0 0 30px 6px rgba(255,200,60,.75), 0 0 80px 20px rgba(255,160,40,.35);
+    animation: pulse 3s ease-in-out infinite;
+  }
+  .sun::before { /* rotating rays */
+    content: ""; position: absolute; inset: -26px; border-radius: 50%;
+    background: repeating-conic-gradient(rgba(255,214,90,.85) 0 4deg, transparent 4deg 22.5deg);
+    -webkit-mask: radial-gradient(circle, transparent 52%, #000 53%, #000 66%, transparent 67%);
+            mask: radial-gradient(circle, transparent 52%, #000 53%, #000 66%, transparent 67%);
+    animation: turn 12s linear infinite;
+  }
+  @keyframes pulse { 50% { scale: 1.05; box-shadow: 0 0 40px 10px rgba(255,200,60,.85), 0 0 100px 30px rgba(255,160,40,.4); } }
+  @keyframes turn { to { rotate: 360deg; } }
+
+  /* small falling things under the icon cloud */
+  .mini { width: 4px; height: 14px; border-radius: 4px; background: linear-gradient(#bfe3ff, #5aa9ff); animation: mini 1s linear infinite; opacity: 0; }
+  .mini.dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; box-shadow: 0 0 6px #fff; animation-duration: 2.4s; }
+  @keyframes mini { 0% { opacity: 0; translate: 0 0; } 20% { opacity: 1; } 100% { opacity: 0; translate: -6px 34px; } }
+
+  .bolt { left: 54px; top: 52px; width: 34px; height: 60px; opacity: 0; filter: drop-shadow(0 0 10px #ffe066); }
+  .bolt.on { animation: zap .5s steps(1) both; }
+  @keyframes zap { 0% { opacity: 1; } 15% { opacity: .2; } 30% { opacity: 1; } 100% { opacity: 0; } }
+
+  /* ---------- text ---------- */
+  .info {
+    position: absolute; left: 26px; top: 28px; right: 26px;
+    transform: translateZ(calc(30px + var(--lift) * 20px));
+    transition: transform .6s cubic-bezier(.2,.8,.2,1);
+    text-shadow: 0 2px 12px rgba(0,0,0,.25);
+    pointer-events: none;
+  }
+  .city { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+  .date { font: 400 11px 'Space Mono', monospace; opacity: .75; margin-top: 4px; letter-spacing: .04em; }
+  .temp { font-size: 84px; font-weight: 200; letter-spacing: -.05em; line-height: 1; margin-top: 62px; display: flex; }
+  .temp sup { font-size: 34px; font-weight: 300; margin-top: 8px; }
+  .cond { font-size: 16px; font-weight: 500; margin-top: 4px; }
+  .hl { font: 400 12px 'Space Mono', monospace; opacity: .8; margin-top: 4px; }
+
+  /* hourly forecast glass strip */
+  .hours {
+    position: absolute; left: 14px; right: 14px; bottom: 14px; height: 78px;
+    display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; text-align: center;
+    border-radius: 18px; background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px rgba(255,255,255,.2);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    transform: translateZ(calc(20px + var(--lift) * 25px));
+    transition: transform .6s cubic-bezier(.2,.8,.2,1);
+    pointer-events: none;
+  }
+  .hours div { display: grid; gap: 4px; font-size: 13px; font-weight: 500; }
+  .hours small { font: 400 10px 'Space Mono', monospace; opacity: .75; }
+  .hours i { font-style: normal; font-size: 16px; line-height: 1; }
+  [data-type=snow] .hours { background: rgba(40,70,120,.35); box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); }
+  .card:hover .hours div, .card.active .hours div { animation: hop .5s cubic-bezier(.3,1.6,.5,1) both; animation-delay: calc(var(--h) * .05s); }
+  @keyframes hop { 40% { translate: 0 -5px; } }
+
+  /* ---------- scene particles ---------- */
+  .fx { position: absolute; inset: 0; pointer-events: none; }
+
+  /* sunny: rotating light beams + floating dust + drifting clouds */
+  .beams {
+    position: absolute; width: 700px; height: 700px; right: -350px; top: -350px;
+    background: repeating-conic-gradient(rgba(255,255,255,.16) 0 4deg, transparent 4deg 16deg);
+    -webkit-mask: radial-gradient(circle, #000 10%, transparent 60%); mask: radial-gradient(circle, #000 10%, transparent 60%);
+    animation: turn 40s linear infinite;
+  }
+  .dust { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #fff7d0; box-shadow: 0 0 6px #fff3b0; animation: float linear infinite; opacity: 0; }
+  @keyframes float { 10%, 80% { opacity: .9; } 100% { opacity: 0; translate: 20px -160px; } }
+  .drift { position: absolute; height: 34px; opacity: .45; animation: drift linear infinite; }
+  @keyframes drift { from { translate: -120px 0; } to { translate: 380px 0; } }
+
+  /* rain: diagonal streaks + splashes on the "ground" */
+  .rain { position: absolute; inset: -40px; rotate: 12deg; }
+  .drop { position: absolute; top: -30px; width: 1.5px; border-radius: 2px; background: linear-gradient(transparent, rgba(220,235,255,.75)); animation: fall linear infinite; }
+  @keyframes fall { to { translate: 0 480px; } }
+  .splash { position: absolute; bottom: 20px; width: 14px; height: 4px; border-radius: 50%; border: 1px solid rgba(220,235,255,.6); animation: splash 1s ease-out infinite; opacity: 0; }
+  @keyframes splash { 0% { opacity: .9; scale: .2; } 100% { opacity: 0; scale: 1.6; } }
+
+  /* storm: full-card flash + a bolt drawn across the sky */
+  .flash { position: absolute; inset: 0; background: #e9e4ff; opacity: 0; mix-blend-mode: overlay; }
+  .sky-bolt { position: absolute; left: 30%; top: 0; width: 90px; height: 230px; opacity: 0; filter: drop-shadow(0 0 8px #c4b5fd) drop-shadow(0 0 22px #a78bfa); }
+
+  /* snow: two separate animations — one falls, one sways */
+  .flake { position: absolute; top: -10px; border-radius: 50%; background: #fff; animation: snowfall linear infinite, sway ease-in-out infinite alternate; }
+  @keyframes snowfall { to { translate: 0 410px; } }
+  @keyframes sway { from { transform: translateX(-12px); } to { transform: translateX(12px); } }
+  .ground {
+    position: absolute; left: -10%; right: -10%; bottom: -50px; height: 110px; border-radius: 50% 50% 0 0 / 40% 40% 0 0;
+    background: linear-gradient(#ffffff, #d6e6fb); opacity: .9;
+    box-shadow: 0 -6px 20px rgba(255,255,255,.4);
+  }
+
+  /* ---------- responsive ---------- */
+  @media (max-width: 1160px) { .row { grid-template-columns: repeat(2, 250px); gap: 70px 40px; } }
+  @media (max-width: 600px) {
+    main { padding: 64px 16px 50px; }
+    .sub { margin-bottom: 56px; }
+    .row { grid-template-columns: minmax(0, 300px); gap: 64px; }
+    .icon { right: -10px; }
+  }
+  @media (hover: none) { .card .hours div { animation: none !important; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- reusable artwork -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="g-light" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9e4f2"/></linearGradient>
+    <linearGradient id="g-grey"  x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3e9f2"/><stop offset="1" stop-color="#93a1b8"/></linearGradient>
+    <linearGradient id="g-dark"  x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b86a8"/><stop offset="1" stop-color="#3a3654"/></linearGradient>
+    <linearGradient id="g-bolt"  x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff7b0"/><stop offset="1" stop-color="#ffc83d"/></linearGradient>
+    <symbol id="cloud" viewBox="0 0 100 60"><path d="M24 58a18 18 0 0 1-3-35.7A24 24 0 0 1 67 15a17 17 0 0 1 21 14.5A14.5 14.5 0 0 1 84 58z"/></symbol>
+    <symbol id="bolt" viewBox="0 0 34 60"><path d="M20 0L2 34h12L8 60l24-36H19L26 0z"/></symbol>
+  </defs>
+</svg>
+
+<main>
+  <h1>Weather, <b>but make it alive</b></h1>
+  <p class="sub">Hover a card · tap on mobile</p>
+  <div class="row"></div>
+</main>
+
+<script>
+/* ============================================================
+   1. DATA — one object per card. Change cities / temps here.
+   ============================================================ */
+const CARDS = [
+  { type: 'sunny', city: 'Kochi',  temp: 32, cond: 'Sunny',        hi: 34, lo: 26,
+    sky: 'linear-gradient(170deg,#ffcf71 0%,#ff8a5c 52%,#d9536f 100%)', tint: '#ff8a5c',
+    hours: [['Now','☀️',32],['1PM','☀️',33],['2PM','🌤️',34],['3PM','🌤️',33],['4PM','⛅',31]] },
+  { type: 'rain',  city: 'London', temp: 14, cond: 'Light rain',   hi: 16, lo: 11,
+    sky: 'linear-gradient(170deg,#6f93c0 0%,#3a5378 55%,#1d2940 100%)', tint: '#3f6aa8',
+    hours: [['Now','🌧️',14],['1PM','🌧️',14],['2PM','🌦️',15],['3PM','☁️',15],['4PM','🌧️',13]] },
+  { type: 'storm', city: 'Tokyo',  temp: 19, cond: 'Thunderstorm', hi: 21, lo: 17,
+    sky: 'linear-gradient(170deg,#5a4a8a 0%,#2a2247 55%,#130f22 100%)', tint: '#7c5cff',
+    hours: [['Now','⛈️',19],['1PM','⛈️',19],['2PM','🌩️',18],['3PM','🌧️',18],['4PM','🌧️',17]] },
+  { type: 'snow',  city: 'Oslo',   temp: -4, cond: 'Snowfall',     hi: -1, lo: -7,
+    sky: 'linear-gradient(170deg,#9cc3ee 0%,#5b84bd 50%,#2f4d7d 100%)', tint: '#7fb0ff',
+    hours: [['Now','❄️',-4],['1PM','❄️',-3],['2PM','🌨️',-3],['3PM','☁️',-4],['4PM','❄️',-6]] },
+];
+
+/* ============================================================
+   2. ARTWORK PER TYPE
+   icon() = the big pop-out icon, scene() = the animated background
+   ============================================================ */
+const cloud = (fill, cls, x, y) =>
+  `<svg class="cloud ${cls}" style="left:${x}px;top:${y}px" viewBox="0 0 100 60"><use href="#cloud" fill="url(#${fill})"/></svg>`;
+const minis = (cls, xs, top) =>
+  xs.map((x, i) => `<span class="mini ${cls}" style="left:${x}px;top:${top}px;animation-delay:${i * (cls ? .8 : .33)}s"></span>`).join('');
+const rand = (a, b) => a + Math.random() * (b - a);
+const many = (n, fn) => Array.from({ length: n }, (_, i) => fn(i)).join('');
+
+const ICON = {
+  sunny: () => `<div class="sun"></div>${cloud('g-light', '', 4, 62)}`,
+  rain:  () => `${cloud('g-grey', 'back', 64, 8)}${cloud('g-light', '', 10, 22)}${minis('', [36, 64, 92], 88)}`,
+  storm: () => `${cloud('g-dark', 'back', 62, 4)}${cloud('g-grey', '', 8, 20)}
+                <svg class="bolt" viewBox="0 0 34 60"><use href="#bolt" fill="url(#g-bolt)"/></svg>${minis('', [30, 96], 86)}`,
+  snow:  () => `${cloud('g-light', 'back', 62, 6)}${cloud('g-light', '', 10, 22)}${minis('dot', [34, 62, 90], 90)}`,
+};
+
+const SCENE = {
+  sunny: () => `<div class="beams"></div>
+    ${many(18, () => `<span class="dust" style="left:${rand(0,100)}%;top:${rand(40,100)}%;animation-duration:${rand(4,8)}s;animation-delay:-${rand(0,8)}s"></span>`)}
+    <svg class="drift" style="top:150px;animation-duration:26s;animation-delay:-8s" viewBox="0 0 100 60"><use href="#cloud" fill="#fff"/></svg>
+    <svg class="drift" style="top:215px;height:24px;animation-duration:34s;animation-delay:-22s" viewBox="0 0 100 60"><use href="#cloud" fill="#fff"/></svg>`,
+  rain: () => `<div class="rain">${many(70, () =>
+      `<span class="drop" style="left:${rand(0,100)}%;height:${rand(14,26)}px;animation-duration:${rand(.45,.8)}s;animation-delay:-${rand(0,1)}s;opacity:${rand(.3,1)}"></span>`)}</div>
+    ${many(8, () => `<span class="splash" style="left:${rand(5,90)}%;bottom:${rand(8,40)}px;animation-delay:-${rand(0,1)}s;animation-duration:${rand(.7,1.1)}s"></span>`)}`,
+  storm: () => SCENE.rain() + `
+    <svg class="sky-bolt" viewBox="0 0 90 230" fill="none" stroke="#f5f0ff" stroke-width="2.5" stroke-linejoin="round">
+      <path d="M54 0L42 52L58 58L36 112L50 117L32 176L42 180L30 230M42 52L22 80M58 58L74 84M36 112L16 136"/></svg>
+    <div class="flash"></div>`,
+  snow: () => `${many(55, () => {
+      const s = rand(2, 6);
+      return `<span class="flake" style="left:${rand(0,100)}%;width:${s}px;height:${s}px;opacity:${rand(.5,1)};
+        animation-duration:${rand(6,12)}s,${rand(2,4)}s;animation-delay:-${rand(0,12)}s,-${rand(0,4)}s;
+        ${s > 4.5 ? 'filter:blur(1px);' : ''}"></span>`;
+    })}<div class="ground"></div>`,
+};
+
+/* ============================================================
+   3. BUILD
+   ============================================================ */
+const row = document.querySelector('.row');
+const today = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+
+row.innerHTML = CARDS.map((c, i) => `
+  <article class="card" data-type="${c.type}" tabindex="0" style="--n:${i};--sky:${c.sky};--tint:${c.tint}"
+           aria-label="${c.city}: ${c.cond}, ${c.temp} degrees, high ${c.hi}, low ${c.lo}">
+    <div class="scene" aria-hidden="true"><div class="fx">${SCENE[c.type]()}</div></div>
+    <div class="icon" aria-hidden="true">${ICON[c.type]()}</div>
+    <div class="info" aria-hidden="true">
+      <div class="city">${c.city}</div>
+      <div class="date">${today}</div>
+      <div class="temp"><span class="num" data-to="${c.temp}">0</span><sup>°</sup></div>
+      <div class="cond">${c.cond}</div>
+      <div class="hl">H:${c.hi}°  L:${c.lo}°</div>
+    </div>
+    <div class="hours" aria-hidden="true">${c.hours.map(([t, e, d], h) =>
+      `<div style="--h:${h}"><small>${t}</small><i>${e}</i>${d}°</div>`).join('')}</div>
+  </article>`).join('');
+
+const cards = [...row.querySelectorAll('.card')];
+
+/* ============================================================
+   4. 3D TILT + GLARE + PAGE GLOW
+   ============================================================ */
+const MAX_X = 12, MAX_Y = 16;   // degrees
+
+function tilt(card, x, y) {          // x, y = 0..1 inside the card
+  card.style.setProperty('--rx', `${(0.5 - y) * MAX_X * 2}deg`);
+  card.style.setProperty('--ry', `${(x - 0.5) * MAX_Y * 2}deg`);
+  card.style.setProperty('--gx', `${x * 100}%`);
+  card.style.setProperty('--gy', `${y * 100}%`);
+}
+function activate(card, on) {
+  card.classList.toggle('active', on);
+  card.style.setProperty('--lift', on ? 1 : 0);
+  if (on) document.body.style.setProperty('--amb', CARDS[cards.indexOf(card)].tint);
+  else { tilt(card, .5, .5); card.classList.remove('tracking'); }
+}
+
+cards.forEach(card => {
+  card.addEventListener('pointerenter', e => { if (e.pointerType !== 'touch') activate(card, true); });
+  card.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch') return;
+    const r = card.getBoundingClientRect();
+    card.classList.add('tracking');
+    tilt(card, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+  });
+  card.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') activate(card, false); });
+
+  // touch / keyboard: tap toggles a fixed "lifted" pose
+  const toggle = () => {
+    const on = !card.classList.contains('active');
+    cards.forEach(c => c !== card && activate(c, false));
+    activate(card, on);
+    if (on) tilt(card, .7, .3);
+  };
+  card.addEventListener('click', e => { if (e.pointerType === 'touch' || e.detail === 0) toggle(); });
+  card.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+});
+
+/* ============================================================
+   5. TEMPERATURE COUNT-UP on load
+   ============================================================ */
+document.querySelectorAll('.num').forEach((el, i) => {
+  const to = +el.dataset.to, start = performance.now() + 300 + i * 120, dur = 1400;
+  const step = now => {
+    const t = Math.min(Math.max((now - start) / dur, 0), 1);
+    el.textContent = Math.round(to * (1 - Math.pow(1 - t, 4)));   // easeOutQuart
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+});
+
+/* ============================================================
+   6. LIGHTNING — random flashes: sky bolt + card flash + icon bolt
+   ============================================================ */
+const storm = row.querySelector('[data-type=storm]');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function strike() {
+  const flash = storm.querySelector('.flash');
+  const sky = storm.querySelector('.sky-bolt');
+  const bolt = storm.querySelector('.icon .bolt');
+  sky.style.left = `${rand(10, 55)}%`;
+  sky.style.transform = `scaleX(${Math.random() < .5 ? -1 : 1})`;
+  flash.animate({ opacity: [0, .9, .1, .7, 0] }, { duration: 600, easing: 'ease-out' });
+  sky.animate({ opacity: [0, 1, .2, 1, 0] }, { duration: 500 });
+  storm.querySelector('.scene').animate(
+    { filter: ['brightness(1)', 'brightness(1.8)', 'brightness(1.1)', 'brightness(1.5)', 'brightness(1)'] },
+    { duration: 600 });
+  bolt.classList.remove('on'); void bolt.offsetWidth; bolt.classList.add('on');
+  setTimeout(strike, rand(2200, 5000));
+}
+if (!reduce) setTimeout(strike, 1500);
+</script>
+</body>
+</html>
